@@ -3,6 +3,8 @@ from aiogram import Router, types, F
 from aiogram.types import PhotoSize
 import logging
 from PIL import Image
+from db.users_db import SessionLocal, Message as DBMessage
+from utils.message_cleaner import clean_messages
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -40,6 +42,9 @@ def resize_to_square(image_path: str, size: int = 640):
 async def handle_photo(message: types.Message):
     """Обработчик фотографий"""
     try:
+        # Очищаем старые сообщения
+        await clean_messages(message.bot, message.chat.id, message.message_id)
+        
         # Получаем фото максимального размера
         photo: PhotoSize = message.photo[-1]
         
@@ -56,8 +61,26 @@ async def handle_photo(message: types.Message):
         # Обрабатываем изображение
         resize_to_square(file_path)
         
+        # Сохраняем сообщение пользователя в БД
+        with SessionLocal() as session:
+            new_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=message.message_id
+            )
+            session.add(new_message)
+            session.commit()
+        
+        # Отправляем ответ и сохраняем его в БД
+        sent_message = await message.answer("Изображение получено и сохранено. Теперь отправьте голосовое сообщение.")
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=sent_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
+            
         logger.info(f"Изображение сохранено и обработано: {file_path}")
-        await message.answer("Изображение получено и сохранено. Теперь отправьте голосовое сообщение.")
         
     except Exception as e:
         logger.error(f"Ошибка при обработке фото: {e}")

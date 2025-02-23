@@ -5,6 +5,8 @@ from moviepy.video.VideoClip import ImageClip
 from moviepy.video.compositing.CompositeVideoClip import CompositeVideoClip
 import logging
 from aiogram.types import FSInputFile
+from db.users_db import SessionLocal, Message as DBMessage
+from utils.message_cleaner import clean_messages
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -58,6 +60,9 @@ async def process_video(image_path: str, voice_path: str, output_path: str):
 @router.message(F.text == "/create_video")
 async def create_video(message: types.Message):
     try:
+        # Очищаем старые сообщения
+        await clean_messages(message.bot, message.chat.id, message.message_id)
+        
         user_id = message.from_user.id
         
         # Проверяем наличие файлов пользователя
@@ -65,28 +70,60 @@ async def create_video(message: types.Message):
         voice_path = os.path.join(VOICES_DIR, f"{user_id}.ogg")
         
         if not (os.path.exists(image_path) and os.path.exists(voice_path)):
-            await message.answer(
+            sent_message = await message.answer(
                 "Не найдены необходимые файлы. "
                 "Пожалуйста, отправьте изображение и голосовое сообщение."
             )
+            # Сохраняем сообщение об ошибке
+            with SessionLocal() as session:
+                bot_message = DBMessage(
+                    user_id=message.chat.id,
+                    message_id=sent_message.message_id
+                )
+                session.add(bot_message)
+                session.commit()
             return
+
+        # Сохраняем команду пользователя
+        with SessionLocal() as session:
+            new_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=message.message_id
+            )
+            session.add(new_message)
+            session.commit()
 
         # Формируем имя выходного файла
         output_filename = f"video_{user_id}.mp4"
         output_path = os.path.join(OUTPUT_DIR, output_filename)
         
-        await message.answer("Начинаю создание видео...")
+        processing_message = await message.answer("Начинаю создание видео...")
         
         # Создаем видео
         success = await process_video(image_path, voice_path, output_path)
         
+        # Удаляем сообщение о создании видео
+        try:
+            await processing_message.delete()
+        except Exception as e:
+            logger.error(f"Ошибка при удалении сообщения о создании: {e}")
+        
         if success:
             # Отправляем как видеосообщение (кружок)
-            await message.answer_video_note(
+            video_message = await message.answer_video_note(
                 video_note=FSInputFile(output_path),
-                duration=10,  # Указываем длительность видео
-                length=640     # Указываем размер видео (Telegram требует 640x640)
+                duration=10,
+                length=640
             )
+            # Сохраняем видеосообщение
+            with SessionLocal() as session:
+                bot_message = DBMessage(
+                    user_id=message.chat.id,
+                    message_id=video_message.message_id
+                )
+                session.add(bot_message)
+                session.commit()
+                
             logger.info(f"Видео успешно создано для пользователя {user_id}")
             
             # Удаляем исходные файлы и видео
@@ -98,8 +135,24 @@ async def create_video(message: types.Message):
             except Exception as e:
                 logger.error(f"Ошибка при удалении файлов пользователя {user_id}: {e}")
         else:
-            await message.answer("Произошла ошибка при создании видео.")
+            sent_message = await message.answer("Произошла ошибка при создании видео.")
+            # Сохраняем сообщение об ошибке
+            with SessionLocal() as session:
+                bot_message = DBMessage(
+                    user_id=message.chat.id,
+                    message_id=sent_message.message_id
+                )
+                session.add(bot_message)
+                session.commit()
             
     except Exception as e:
         logger.error(f"Ошибка при обработке запроса на создание видео: {e}")
-        await message.answer("Произошла ошибка при создании видео.") 
+        sent_message = await message.answer("Произошла ошибка при создании видео.")
+        # Сохраняем сообщение об ошибке
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=sent_message.message_id
+            )
+            session.add(bot_message)
+            session.commit() 
