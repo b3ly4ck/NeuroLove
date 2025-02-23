@@ -2,6 +2,9 @@ from typing import Any, Awaitable, Callable, Dict
 from aiogram import BaseMiddleware, Bot, types
 from aiogram.types import Message
 from db.users_db import SessionLocal, Message as DBMessage
+import logging
+
+logger = logging.getLogger(__name__)
 
 class MessageCleanerMiddleware(BaseMiddleware):
     async def __call__(
@@ -12,36 +15,58 @@ class MessageCleanerMiddleware(BaseMiddleware):
     ) -> Any:
         # Получаем бота из контекста
         bot: Bot = data['bot']
+        chat_id = event.chat.id
         
-        # Сохраняем текущее сообщение
+        # Сохраняем оригинальный метод
+        original_send_message = bot.send_message
+        sent_message_ids = []
+
+        async def send_message_wrapper(*args, **kwargs):
+            message = await original_send_message(*args, **kwargs)
+            logger.info(f"Бот отправил сообщение с ID: {message.message_id}")
+            # Сохраняем сообщение бота
+            with SessionLocal() as session:
+                bot_message = DBMessage(
+                    user_id=chat_id,
+                    message_id=message.message_id
+                )
+                session.add(bot_message)
+                session.commit()
+            return message
+
+        # Подменяем метод отправки сообщений
+        bot.send_message = send_message_wrapper
+        
+        # Сохраняем текущее сообщение пользователя
         with SessionLocal() as session:
             new_message = DBMessage(
-                user_id=event.from_user.id,
+                user_id=chat_id,
                 message_id=event.message_id
             )
             session.add(new_message)
             
-            # Получаем предыдущие сообщения пользователя
+            # Получаем все предыдущие сообщения
             old_messages = session.query(DBMessage).filter(
-                DBMessage.user_id == event.from_user.id,
+                DBMessage.user_id == chat_id,
                 DBMessage.message_id != event.message_id
             ).all()
             
-            # Удаляем старые сообщения из Telegram
+            # Удаляем старые сообщения
             for msg in old_messages:
                 try:
-                    await bot.delete_message(
-                        chat_id=event.from_user.id,
-                        message_id=msg.message_id
-                    )
+                    await bot.delete_message(chat_id=chat_id, message_id=msg.message_id)
+                    logger.info(f"Удалено сообщение {msg.message_id}")
                 except Exception as e:
-                    print(f"Не удалось удалить сообщение {msg.message_id}: {e}")
-                
-                # Удаляем запись из базы данных
-                session.delete(msg)
+                    logger.error(f"Ошибка при удалении сообщения {msg.message_id}: {str(e)}")
+                finally:
+                    session.delete(msg)
             
             session.commit()
 
         # Обрабатываем текущее сообщение
         result = await handler(event, data)
+        
+        # Восстанавливаем оригинальный метод
+        bot.send_message = original_send_message
+        
         return result

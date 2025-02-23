@@ -3,7 +3,7 @@ import logging
 from aiogram import Bot, Dispatcher
 
 # Конфигурация бота
-TOKEN = "7773870745:AAE4EozXJ3FH3lhNeZZC1KSujlQGRsv3QhA"
+TOKEN = "7430797950:AAHRF10w1mUdpOIajFZCjGBP_8iq7rkovE4"
 
 # Инициализация бота и диспетчера
 bot = Bot(token=TOKEN)

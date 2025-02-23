@@ -19,10 +19,14 @@ async def check_registration(message: types.Message):
     is_registered = await check_user_exists(message.from_user.id)
     
     if is_registered:
-        # Пользователь найден в базе
-        await message.answer("С возвращением! Вы уже зарегистрированы.")
+        await message.bot.send_message(
+            chat_id=message.chat.id,
+            text="С возвращением! Вы уже зарегистрированы."
+        )
         return True
     else:
-        # Пользователь не найден
-        await message.answer("Похоже, вы еще не зарегистрированы. Пожалуйста, пройдите регистрацию.")
+        await message.bot.send_message(
+            chat_id=message.chat.id,
+            text="Похоже, вы еще не зарегистрированы. Пожалуйста, пройдите регистрацию."
+        )
         return False
