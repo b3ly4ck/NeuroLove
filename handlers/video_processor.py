@@ -1,0 +1,99 @@
+import os
+from aiogram import Router, types, F
+from moviepy.audio.io.AudioFileClip import AudioFileClip
+from moviepy.video.VideoClip import ImageClip
+from moviepy.video.compositing.CompositeVideoClip import CompositeVideoClip
+import logging
+
+logger = logging.getLogger(__name__)
+router = Router()
+
+# Директории для файлов
+BASE_DIR = "data/note_processing"
+PICTURES_DIR = os.path.join(BASE_DIR, "pictures")
+VOICES_DIR = os.path.join(BASE_DIR, "voices")
+OUTPUT_DIR = os.path.join(BASE_DIR, "output")
+
+# Создаем директории
+for dir_path in [PICTURES_DIR, VOICES_DIR, OUTPUT_DIR]:
+    os.makedirs(dir_path, exist_ok=True)
+
+async def process_video(image_path: str, voice_path: str, output_path: str):
+    """Создает видео из изображения и аудио файла"""
+    try:
+        # Создаем клипы
+        audio_clip = AudioFileClip(voice_path)
+        image_clip = ImageClip(image_path).with_duration(audio_clip.duration)
+        video = CompositeVideoClip([image_clip])
+        video = video.with_audio(audio_clip)
+
+        # Сохраняем видео
+        video.write_videofile(
+            output_path,
+            fps=30,
+            codec="libx264",
+            preset="medium",
+            bitrate="4000k",
+            threads=2,
+            audio_bitrate="100k",
+            logger=None
+        )
+
+        # Закрываем клипы
+        audio_clip.close()
+        image_clip.close()
+        video.close()
+        
+        return True
+    except Exception as e:
+        logger.error(f"Ошибка при создании видео: {e}")
+        return False
+
+@router.message(F.text == "/create_video")
+async def create_video(message: types.Message):
+    """Создает видео из файлов пользователя"""
+    try:
+        user_id = message.from_user.id
+        
+        # Проверяем наличие файлов пользователя
+        image_path = os.path.join(PICTURES_DIR, f"{user_id}.jpg")
+        voice_path = os.path.join(VOICES_DIR, f"{user_id}.ogg")
+        
+        if not (os.path.exists(image_path) and os.path.exists(voice_path)):
+            await message.answer(
+                "Не найдены необходимые файлы. "
+                "Пожалуйста, отправьте изображение и голосовое сообщение."
+            )
+            return
+
+        # Формируем имя выходного файла
+        output_filename = f"video_{user_id}.mp4"
+        output_path = os.path.join(OUTPUT_DIR, output_filename)
+        
+        await message.answer("Начинаю создание видео...")
+        
+        # Создаем видео
+        success = await process_video(image_path, voice_path, output_path)
+        
+        if success:
+            # Отправляем видео пользователю
+            await message.answer_video(
+                video=types.FSInputFile(output_path),
+                caption="Ваше видео готово!"
+            )
+            logger.info(f"Видео успешно создано для пользователя {user_id}")
+            
+            # Удаляем исходные файлы и видео
+            try:
+                os.remove(image_path)
+                os.remove(voice_path)
+                os.remove(output_path)
+                logger.info(f"Файлы пользователя {user_id} успешно удалены")
+            except Exception as e:
+                logger.error(f"Ошибка при удалении файлов пользователя {user_id}: {e}")
+        else:
+            await message.answer("Произошла ошибка при создании видео.")
+            
+    except Exception as e:
+        logger.error(f"Ошибка при обработке запроса на создание видео: {e}")
+        await message.answer("Произошла ошибка при создании видео.") 
