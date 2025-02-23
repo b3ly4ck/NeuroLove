@@ -2,7 +2,7 @@ import os
 from aiogram import Router, types, F
 from aiogram.types import PhotoSize
 import logging
-import time
+from PIL import Image
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -15,6 +15,26 @@ VOICES_DIR = os.path.join(BASE_DIR, "voices")
 # Создаем все необходимые директории
 os.makedirs(PICTURES_DIR, exist_ok=True)
 os.makedirs(VOICES_DIR, exist_ok=True)
+
+def resize_to_square(image_path: str, size: int = 640):
+    """Преобразует изображение в квадрат нужного размера"""
+    with Image.open(image_path) as img:
+        # Определяем размеры для обрезки
+        width, height = img.size
+        new_size = min(width, height)
+        
+        # Вычисляем координаты для центральной обрезки
+        left = (width - new_size) // 2
+        top = (height - new_size) // 2
+        right = left + new_size
+        bottom = top + new_size
+        
+        # Обрезаем изображение до квадрата и изменяем размер
+        img = img.crop((left, top, right, bottom))
+        img = img.resize((size, size), Image.Resampling.LANCZOS)
+        
+        # Сохраняем обработанное изображение
+        img.save(image_path, quality=95)
 
 @router.message(F.photo)
 async def handle_photo(message: types.Message):
@@ -33,7 +53,10 @@ async def handle_photo(message: types.Message):
             file_path
         )
         
-        logger.info(f"Изображение сохранено: {file_path}")
+        # Обрабатываем изображение
+        resize_to_square(file_path)
+        
+        logger.info(f"Изображение сохранено и обработано: {file_path}")
         await message.answer("Изображение получено и сохранено. Теперь отправьте голосовое сообщение.")
         
     except Exception as e:

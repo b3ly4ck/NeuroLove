@@ -4,6 +4,7 @@ from moviepy.audio.io.AudioFileClip import AudioFileClip
 from moviepy.video.VideoClip import ImageClip
 from moviepy.video.compositing.CompositeVideoClip import CompositeVideoClip
 import logging
+from aiogram.types import FSInputFile
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -23,19 +24,24 @@ async def process_video(image_path: str, voice_path: str, output_path: str):
     try:
         # Создаем клипы
         audio_clip = AudioFileClip(voice_path)
-        image_clip = ImageClip(image_path).with_duration(audio_clip.duration)
+        image_clip = ImageClip(image_path)
+        
+        # Устанавливаем длительность изображения равной длительности аудио
+        image_clip = image_clip.with_duration(audio_clip.duration)
+        
+        # Создаем видео
         video = CompositeVideoClip([image_clip])
         video = video.with_audio(audio_clip)
 
-        # Сохраняем видео
+        # Сохраняем видео с нужными параметрами
         video.write_videofile(
             output_path,
             fps=30,
             codec="libx264",
             preset="medium",
             bitrate="4000k",
-            threads=2,
             audio_bitrate="100k",
+            threads=2,
             logger=None
         )
 
@@ -51,7 +57,6 @@ async def process_video(image_path: str, voice_path: str, output_path: str):
 
 @router.message(F.text == "/create_video")
 async def create_video(message: types.Message):
-    """Создает видео из файлов пользователя"""
     try:
         user_id = message.from_user.id
         
@@ -76,10 +81,11 @@ async def create_video(message: types.Message):
         success = await process_video(image_path, voice_path, output_path)
         
         if success:
-            # Отправляем видео пользователю
-            await message.answer_video(
-                video=types.FSInputFile(output_path),
-                caption="Ваше видео готово!"
+            # Отправляем как видеосообщение (кружок)
+            await message.answer_video_note(
+                video_note=FSInputFile(output_path),
+                duration=10,  # Указываем длительность видео
+                length=640     # Указываем размер видео (Telegram требует 640x640)
             )
             logger.info(f"Видео успешно создано для пользователя {user_id}")
             
