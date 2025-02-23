@@ -1,8 +1,12 @@
 import asyncio
 from bot import dp, bot
 from handlers.is_registred import router
+from middleware.message_cleaner import MessageCleanerMiddleware
 
 async def main():
+    # Регистрируем middleware
+    dp.message.middleware(MessageCleanerMiddleware())
+    
     # Регистрируем все роутеры
     dp.include_router(router)
     

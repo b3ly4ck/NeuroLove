@@ -12,6 +12,7 @@ async def check_user_exists(user_id: int) -> bool:
         ).first()
         return user is not None
 
+
 @router.message(F.text == "/start")
 async def check_registration(message: types.Message):
     """Обработчик команды /start для проверки регистрации пользователя"""

@@ -1,11 +1,13 @@
-from sqlalchemy import create_engine, Column, Integer, String
-from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy import create_engine, Column, Integer, String, ForeignKey, BigInteger
+from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 
+DATABASE_URL = "postgresql://postgres:414444414444Bb!@localhost:5432/users_db"
+engine = create_engine(DATABASE_URL)
 
-# Заменяем старый declarative_base() на новый стиль
-class Base(DeclarativeBase):
-    pass
+SessionLocal = sessionmaker(bind=engine)
+
+Base = declarative_base()
 
 class User(Base):
     __tablename__ = 'users'
@@ -16,13 +18,9 @@ class User(Base):
     age = Column(Integer)
     video_file_id = Column(String(200))  # ID видео в Telegram
 
+class Message(Base):
+    __tablename__ = 'messages'
 
-# Создаем подключение к базе данных
-DATABASE_URL = "postgresql://postgres:414444414444Bb!@localhost:5432/users_db"
-engine = create_engine(DATABASE_URL)
-
-# Создаем таблицы
-Base.metadata.create_all(engine)
-
-# Создаем сессию
-SessionLocal = sessionmaker(bind=engine) 
+    id = Column(Integer, primary_key=True)
+    user_id = Column(BigInteger, nullable=False)  # Telegram user ID
+    message_id = Column(BigInteger, nullable=False) 
