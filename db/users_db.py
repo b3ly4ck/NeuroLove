@@ -12,15 +12,16 @@ Base = declarative_base()
 class User(Base):
     __tablename__ = 'users'
 
-    user_id = Column(Integer, primary_key=True)  # Telegram user ID
+    user_id = Column(BigInteger, primary_key=True)  # Telegram user ID
     username = Column(String(50), unique=True, nullable=False)  # Telegram username
     name = Column(String(100))
     age = Column(Integer)
+    gender = Column(String)  # Добавьте это поле
     video_file_id = Column(String(200))  # ID видео в Telegram
 
 class Message(Base):
     __tablename__ = 'messages'
 
     id = Column(Integer, primary_key=True)
-    user_id = Column(BigInteger, nullable=False)  # Telegram user ID
-    message_id = Column(BigInteger, nullable=False) 
+    user_id = Column(BigInteger)  # Telegram chat/user ID
+    message_id = Column(Integer)  # Telegram message ID 

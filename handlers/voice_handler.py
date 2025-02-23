@@ -46,15 +46,7 @@ async def handle_voice(message: types.Message):
             session.add(new_message)
             session.commit()
         
-        # Отправляем ответ и сохраняем его в БД
-        sent_message = await message.answer("Голосовое сообщение получено и сохранено. Используйте /create_video для создания видео.")
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=sent_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
+
             
         logger.info(f"Голосовое сообщение сохранено: {file_path}")
         

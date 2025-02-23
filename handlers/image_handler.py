@@ -71,17 +71,9 @@ async def handle_photo(message: types.Message):
             session.commit()
         
         # Отправляем ответ и сохраняем его в БД
-        sent_message = await message.answer("Изображение получено и сохранено. Теперь отправьте голосовое сообщение.")
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=sent_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
+
             
         logger.info(f"Изображение сохранено и обработано: {file_path}")
         
     except Exception as e:
         logger.error(f"Ошибка при обработке фото: {e}")
-        await message.answer("Произошла ошибка при обработке фотографии.") 

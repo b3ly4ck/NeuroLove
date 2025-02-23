@@ -2,6 +2,8 @@ from aiogram import Router, types, F
 from sqlalchemy.orm import Session
 from db.users_db import SessionLocal, User, Message as DBMessage
 from utils.message_cleaner import clean_messages
+from aiogram.fsm.context import FSMContext
+from .default import start_command_handler, UserForm, profile_completion_keyboard
 
 router = Router()
 
@@ -15,7 +17,7 @@ async def check_user_exists(user_id: int) -> bool:
 
 
 @router.message(F.text == "/start")
-async def check_registration(message: types.Message):
+async def check_registration(message: types.Message, state: FSMContext):
     """Обработчик команды /start для проверки регистрации пользователя"""
     # Удаляем предыдущие сообщения
     await clean_messages(message.bot, message.chat.id, message.message_id)
@@ -32,7 +34,10 @@ async def check_registration(message: types.Message):
     is_registered = await check_user_exists(message.from_user.id)
     
     if is_registered:
-        sent_message = await message.answer("С возвращением! Вы уже зарегистрированы.")
+        sent_message = await message.answer(
+            "С возвращением! Вы уже зарегистрированы.",
+            reply_markup=profile_completion_keyboard
+        )
         # Сохраняем ответ бота
         with SessionLocal() as session:
             bot_message = DBMessage(
@@ -41,15 +46,8 @@ async def check_registration(message: types.Message):
             )
             session.add(bot_message)
             session.commit()
+        await state.set_state(UserForm.edit_profile)
         return True
     else:
-        sent_message = await message.answer("Похоже, вы еще не зарегистрированы. Пожалуйста, пройдите регистрацию.")
-        # Сохраняем ответ бота
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=sent_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
-        return False
+        # Перенаправляем на регистрацию
+        return await start_command_handler(message, state)

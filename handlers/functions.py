@@ -1,0 +1,199 @@
+from aiogram import types, Router, F
+from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+import asyncio
+import os
+from moviepy.video.VideoClip import ImageClip
+from moviepy.audio.io.AudioFileClip import AudioFileClip
+import tempfile
+
+router = Router()
+
+class UserForm(StatesGroup):
+    # Account info
+    username = State()
+    user_id = State()
+
+    # User info 
+    age = State()
+    gender = State()
+    name = State()
+    media = State()
+    photo = State()
+   
+
+# Create the gender keyboard once at the module level
+gender_keyboard = types.ReplyKeyboardMarkup(
+    keyboard=[
+        [types.KeyboardButton(text="Female")],
+        [types.KeyboardButton(text="Male")],
+        [types.KeyboardButton(text="HELICOPTER")]
+    ],
+    resize_keyboard=True,
+    one_time_keyboard=True
+)
+
+@router.message(Command('start'))
+async def start_command_handler(message: types.Message, state: FSMContext):
+    # Get user id and username and save to state
+    user_id = message.from_user.id
+    username = message.from_user.username
+    await state.update_data(user_id=user_id)
+    await state.update_data(username=username)
+
+    # Output hello message
+    hello_message = f"Welcome to NeuroLove, {username} 😍\n\nI'll help you find a partner or just friends 👫"
+    await message.answer(hello_message)
+
+    # Prompt for age 
+    await asyncio.sleep(2)  # Sleep for 2 seconds
+    await message.answer('What is your age?')
+    await state.set_state(UserForm.age)
+
+# Age prompt handler 
+@router.message(UserForm.age)
+async def age_handler(message: types.Message, state: FSMContext):
+    # Check if message is a number (age)
+    if message.text.isdigit():
+        age = int(message.text)
+        if age < 18:
+            await message.answer("You're too young!")
+            await state.clear()
+        else:
+            await state.update_data(age=age)
+            await asyncio.sleep(2) # Sleep for 2 seconds
+            await message.answer('Great! Now tell me your gender?', reply_markup=gender_keyboard)
+            await state.set_state(UserForm.gender)
+    else:
+        await message.answer("Please enter a valid age (numbers only).")
+
+# Gender prompt handler 
+@router.message(UserForm.gender)
+async def gender_handler(message: types.Message, state: FSMContext):
+    # Check if the input is valid
+    if message.text in ["Female", "Male", "HELICOPTER"]:
+        # Save gender and move to next state
+        await state.update_data(gender=message.text)
+        await asyncio.sleep(2) # Sleep for 2 seconds
+        await message.answer(f"Got it! Finally, what is your name?")
+        await state.set_state(UserForm.name)
+    else:
+        # Show the keyboard again if input is invalid
+        await message.answer("Please select your gender:", reply_markup=gender_keyboard)
+
+# Name prompt handler
+@router.message(UserForm.name)
+async def name_handler(message: types.Message, state: FSMContext):
+    # Get the name from the message
+    name = message.text.strip()
+    
+    # Basic validation
+    if len(name) < 2:
+        await message.answer("Please enter a valid name (at least 2 characters)")
+        return 
+    
+    # Save the name and complete the form
+    await state.update_data(name=name)
+    await asyncio.sleep(2) # Sleep for 2 seconds
+    await message.answer(f"Thank you, {name}! Now let's record a short voice message or a video of yourself.")
+    await state.set_state(UserForm.media)
+
+
+ # Media prompt handler
+@router.message(UserForm.media)
+async def media_handler(message: types.Message, state: FSMContext):
+    if message.voice:
+        # Save voice message and ask for photo
+        file_id = message.voice.file_id
+        await state.update_data(voice_file_id=file_id)
+        await message.answer("Great! Now please send me a photo to create your profile video.")
+        await state.set_state(UserForm.photo)
+    elif message.video_note:
+        # Handle direct video note
+        file_id = message.video_note.file_id
+        await state.update_data(media_type="video_note", media_file_id=file_id)
+        await show_completion(message, state, "video_note", file_id)
+    else:
+        await message.answer("Please send either:\n1. A voice message (we'll ask for a photo to create a video)\n2. A circle video")
+
+
+@router.message(UserForm.photo)
+async def photo_handler(message: types.Message, state: FSMContext):
+    if not message.photo:
+        await message.answer("Please send a photo.")
+        return
+    
+    # Get photo and voice data
+    photo = message.photo[-1]
+    data = await state.get_data()
+    voice_file_id = data.get('voice_file_id')
+    
+    # Create temporary files
+    with tempfile.TemporaryDirectory() as temp_dir:
+        # Download files
+        bot = message.bot
+        voice_path = os.path.join(temp_dir, "voice.ogg")
+        photo_path = os.path.join(temp_dir, "photo.jpg")
+        output_path = os.path.join(temp_dir, "output.mp4")
+        
+        # Download voice message
+        voice_file = await bot.get_file(voice_file_id)
+        await bot.download_file(voice_file.file_path, destination=voice_path)
+        
+        # Download photo
+        photo_file = await bot.get_file(photo.file_id)
+        await bot.download_file(photo_file.file_path, destination=photo_path)
+        
+        # Create video
+        await create_circle_video(photo_path, voice_path, output_path)
+        
+        # Send the final video as a video note
+        await message.answer_video_note(types.InputFile(output_path))
+        
+        # Save the video file ID
+        await state.update_data(media_type="video_note", media_file_id=output_path)
+        
+        # Show completion
+        await show_completion(message, state, "video_note", output_path)
+
+async def show_completion(message: types.Message, state: FSMContext, file_type: str, file_id: str):
+    # Get all collected data
+    data = await state.get_data()
+    
+    # Prepare confirmation message
+    confirmation_message = (
+        "Thank you! Here's your complete profile:\n\n"
+        f"👤 Name: {data.get('name')}\n"
+        f"🎂 Age: {data.get('age')}\n"
+        f"🚻 Gender: {data.get('gender')}\n\n"
+        
+        "Your profile is now complete! 🎉"
+    )
+    
+    if file_type == 'voice':
+        await message.answer(confirmation_message)
+    else:
+        await message.answer(confirmation_message)
+        await message.answer_video_note(file_id)
+    
+    # Clear the state
+    await state.clear()
+
+async def create_circle_video(photo_path: str, audio_path: str, output_path: str):
+    # Create a video from the photo with the voice message as audio
+    photo_clip = ImageClip(photo_path)
+    audio_clip = AudioFileClip(audio_path)
+    
+    # Set duration to match audio
+    photo_clip = photo_clip.with_duration(audio_clip.duration)
+    
+    # Combine audio and video
+    final_clip = photo_clip.with_audio(audio_clip)
+    
+    # Save the final video
+    final_clip.write_videofile(output_path, fps=24, codec='libx264')
+
+# Register echo handlers
+def register_command_handlers(dp):
+    dp.include_router(router)

@@ -4,13 +4,20 @@ from handlers.is_registred import router as reg_router
 from handlers.voice_handler import router as voice_router
 from handlers.image_handler import router as image_router
 from handlers.video_processor import router as video_router
+from handlers.default import router as default_router
+from db.users_db import Base, engine
+
+# Создаем таблицы при запуске
+Base.metadata.create_all(bind=engine)
 
 async def main():
     # Регистрируем все роутеры
     dp.include_router(reg_router)
+    dp.include_router(default_router)
     dp.include_router(voice_router)
     dp.include_router(image_router)
     dp.include_router(video_router)
+    
     
     # Запускаем бота
     try:
