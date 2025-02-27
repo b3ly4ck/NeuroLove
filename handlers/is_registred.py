@@ -25,16 +25,13 @@ async def check_user_exists(user_id: int) -> bool:
 async def check_registration(message: types.Message, state: FSMContext):
     """Обработчик команды /start для проверки регистрации пользователя"""
     # Удаляем предыдущие сообщения
-    await clean_messages(message.bot, message.chat.id, message.message_id)
+    await clean_messages(message.bot, message.chat.id, None)
     
-    # Сохраняем текущее сообщение
-    with SessionLocal() as session:
-        new_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=message.message_id
-        )
-        session.add(new_message)
-        session.commit()
+    # Пытаемся удалить текущее сообщение с командой /start
+    try:
+        await message.delete()
+    except Exception as e:
+        logger.error(f"Ошибка при удалении сообщения с командой /start: {e}")
     
     # Проверяем, существует ли пользователь
     is_registered = await check_user_exists(message.from_user.id)

@@ -73,33 +73,26 @@ async def mark_profile_as_viewed(viewer_id: int, viewed_id: int):
             return True
         return False
 
-@router.message(F.text == "Meet New People")
-async def view_profiles_handler(message: types.Message, state: FSMContext):
-    """Обработчик просмотра профилей"""
+@router.callback_query(F.data == "meet_people")
+async def view_profiles_callback(callback: types.CallbackQuery, state: FSMContext):
     # Очищаем старые сообщения
-    await clean_messages(message.bot, message.chat.id, message.message_id)
-    
-    # Сохраняем сообщение пользователя
-    with SessionLocal() as session:
-        new_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=message.message_id
-        )
-        session.add(new_message)
-        session.commit()
+    await clean_messages(callback.bot, callback.message.chat.id, callback.message.message_id)
     
     # Получаем профили для просмотра
-    profiles = await get_matching_profiles(message.from_user.id)
+    profiles = await get_matching_profiles(callback.from_user.id)
     
     if not profiles:
-        # Если профилей нет, отправляем сообщение
-        sent_message = await message.answer(
+        # Если профилей нет, отправляем новое сообщение
+        sent_message = await callback.bot.send_message(
+            callback.message.chat.id,
             "No more profiles to view today. Come back tomorrow!",
             reply_markup=profile_completion_keyboard
         )
+        
+        # Сохраняем сообщение бота
         with SessionLocal() as session:
             bot_message = DBMessage(
-                user_id=message.chat.id,
+                user_id=callback.message.chat.id,
                 message_id=sent_message.message_id
             )
             session.add(bot_message)
@@ -107,138 +100,238 @@ async def view_profiles_handler(message: types.Message, state: FSMContext):
         
         # Устанавливаем состояние редактирования профиля
         await state.set_state(UserForm.edit_profile)
-        return
+    else:
+        # Берем первый профиль из списка
+        profile = profiles[0]
+        
+        # Сохраняем ID текущего профиля в состоянии
+        await state.update_data(current_profile_id=profile.user_id)
+        
+        # Отмечаем профиль как просмотренный
+        await mark_profile_as_viewed(callback.from_user.id, profile.user_id)
+        
+        # Отправляем новое сообщение с информацией о профиле
+        profile_message = await callback.bot.send_message(
+            callback.message.chat.id,
+            f"Name: {profile.name}\nAge: {profile.age}\nGender: {profile.gender}"
+        )
+        
+        # Сохраняем сообщение бота
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=callback.message.chat.id,
+                message_id=profile_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
+        
+        # Отправляем видео-кружок
+        if profile.video_file_id:
+            video_message = await callback.bot.send_video_note(
+                callback.message.chat.id,
+                profile.video_file_id
+            )
+            
+            # Сохраняем сообщение с видео
+            with SessionLocal() as session:
+                bot_message = DBMessage(
+                    user_id=callback.message.chat.id,
+                    message_id=video_message.message_id
+                )
+                session.add(bot_message)
+                session.commit()
+        
+        # Создаем клавиатуру для действий с профилем
+        profile_actions_keyboard = types.InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    types.InlineKeyboardButton(text="Like", callback_data="like_profile"),
+                    types.InlineKeyboardButton(text="Skip", callback_data="skip_profile")
+                ],
+                [types.InlineKeyboardButton(text="Back to Menu", callback_data="back_to_menu")]
+            ]
+        )
+        
+        # Отправляем сообщение с действиями
+        action_message = await callback.bot.send_message(
+            callback.message.chat.id,
+            "What do you think about this profile?",
+            reply_markup=profile_actions_keyboard
+        )
+        
+        # Сохраняем сообщение с действиями
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=callback.message.chat.id,
+                message_id=action_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
+        
+        # Устанавливаем состояние просмотра профилей
+        await state.set_state(UserForm.viewing_profiles)
     
-    # Берем первый профиль из списка
-    profile = profiles[0]
+    # Отвечаем на callback
+    await callback.answer()
+
+@router.callback_query(UserForm.viewing_profiles, F.data == "like_profile")
+async def like_profile_callback(callback: types.CallbackQuery, state: FSMContext):
+    """Обработчик лайка профиля через callback"""
+    # Получаем данные из состояния
+    data = await state.get_data()
+    current_profile_id = data.get('current_profile_id')
     
-    # Сохраняем ID текущего профиля в состоянии
-    await state.update_data(current_profile_id=profile.user_id)
+    # Очищаем старые сообщения
+    await clean_messages(callback.bot, callback.message.chat.id, callback.message.message_id)
     
-    # Отмечаем профиль как просмотренный
-    await mark_profile_as_viewed(message.from_user.id, profile.user_id)
+    # Явно удаляем сообщение с клавиатурой
+    try:
+        await callback.message.delete()
+    except Exception as e:
+        logger.error(f"Error deleting message: {e}")
     
-    # Отправляем информацию о профиле
-    profile_text = f"Name: {profile.name}\nAge: {profile.age}\nGender: {profile.gender}"
+    if current_profile_id:
+        # Сохраняем лайк в базе данных
+        with SessionLocal() as session:
+            try:
+                # Проверяем, существует ли уже такой лайк
+                existing_like = session.query(Like).filter(
+                    Like.liker_id == callback.from_user.id,
+                    Like.liked_id == current_profile_id
+                ).first()
+                
+                if not existing_like:
+                    # Создаем новый лайк
+                    new_like = Like(
+                        liker_id=callback.from_user.id,
+                        liked_id=current_profile_id
+                    )
+                    session.add(new_like)
+                    session.commit()
+                    
+                    # Проверяем взаимный лайк
+                    mutual_like = session.query(Like).filter(
+                        Like.liker_id == current_profile_id,
+                        Like.liked_id == callback.from_user.id
+                    ).first()
+                    
+                    if mutual_like:
+                        # Получаем информацию о пользователях
+                        liker_id = callback.from_user.id
+                        liked_id = current_profile_id
+                        
+                        liker = session.query(User).filter(User.user_id == liker_id).first()
+                        liked = session.query(User).filter(User.user_id == liked_id).first()
+                        
+                        # Функция для создания ссылки на пользователя
+                        def get_user_link(user):
+                            if user:
+                                return f"[{user.name}](tg://user?id={user.user_id})"
+                            return "Unknown user"
+                        
+                        liker_link = get_user_link(liker)
+                        liked_link = get_user_link(liked)
+                        
+                        # Формируем сообщения для обоих пользователей
+                        liker_message = f"🎉 *Match!* You and {liked_link} liked each other!"
+                        liked_message = f"🎉 *Match!* You and {liker_link} liked each other!"
+                        
+                        # Отправляем уведомления обоим пользователям
+                        await callback.bot.send_message(
+                            liker_id, 
+                            liker_message, 
+                            parse_mode="Markdown"
+                        )
+                        await callback.bot.send_message(
+                            liked_id, 
+                            liked_message, 
+                            parse_mode="Markdown"
+                        )
+            except Exception as e:
+                logger.error(f"Error saving like: {e}")
+                session.rollback()
     
-    # Отправляем видео-кружок
-    if profile.video_file_id:
-        video_message = await message.answer_video_note(profile.video_file_id)
-    
-    # Отправляем текстовую информацию
-    text_message = await message.answer(profile_text)
-    
-    # Отправляем сообщение с действиями
-    action_message = await message.answer(
-        "What do you think about this profile?",
-        reply_markup=profile_actions_keyboard
+    # Отправляем новое сообщение вместо редактирования старого
+    sent_message = await callback.bot.send_message(
+        callback.message.chat.id,
+        "You liked this profile! Loading next profile..."
     )
     
-    # Сохраняем сообщения в БД
+    # Сохраняем сообщение бота
     with SessionLocal() as session:
-        for msg in [text_message, action_message]:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=msg.message_id
-            )
-            session.add(bot_message)
-        if profile.video_file_id:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=video_message.message_id
-            )
-            session.add(bot_message)
-        session.commit()
-    
-    # Устанавливаем состояние просмотра профилей
-    await state.set_state(UserForm.viewing_profiles)
-
-@router.message(UserForm.viewing_profiles, F.text == "Like")
-async def like_profile_handler(message: types.Message, state: FSMContext):
-    """Обработчик лайка профиля"""
-    data = await state.get_data()
-    liker_id = message.from_user.id
-    liked_id = data.get("current_profile_id")
-    
-    if not liked_id:
-        return
-        
-    with SessionLocal() as session:
-        # Сохраняем лайк
-        new_like = Like(
-            liker_id=liker_id,
-            liked_id=liked_id
+        bot_message = DBMessage(
+            user_id=callback.message.chat.id,
+            message_id=sent_message.message_id
         )
-        try:
-            session.add(new_like)
-            session.commit()
-            
-            # Проверяем взаимный лайк
-            mutual_like = session.query(Like).filter(
-                Like.liker_id == liked_id,
-                Like.liked_id == liker_id
-            ).first()
-            
-            if mutual_like:
-                # Получаем информацию о пользователях для уведомлений
-                liker = session.query(User).filter(User.user_id == liker_id).first()
-                liked = session.query(User).filter(User.user_id == liked_id).first()
-                
-                # Формируем ссылки на пользователей
-                def get_user_link(user: User) -> str:
-                    if user.username:
-                        return f"@{user.username}"
-                    else:
-                        return f"[{user.name}](tg://user?id={user.user_id})"
-                
-                liker_link = get_user_link(liker)
-                liked_link = get_user_link(liked)
-                
-                # Формируем сообщения для обоих пользователей
-                liker_message = f"🎉 *Match!* You and {liked_link} liked each other!"
-                liked_message = f"🎉 *Match!* You and {liker_link} liked each other!"
-                
-                # Отправляем уведомления обоим пользователям
-                await message.bot.send_message(
-                    liker_id, 
-                    liker_message, 
-                    parse_mode="Markdown"
-                )
-                await message.bot.send_message(
-                    liked_id, 
-                    liked_message, 
-                    parse_mode="Markdown"
-                )
-                
-                # Сохраняем сообщения в БД
-                for msg_id in [liker_id, liked_id]:
-                    bot_message = DBMessage(
-                        user_id=msg_id,
-                        message_id=message.message_id
-                    )
-                    session.add(bot_message)
-                session.commit()
-        except Exception as e:
-            logger.error(f"Error saving like: {e}")
-            session.rollback()
-    
-    # Сразу переходим к следующему профилю без сообщения о лайке
-    await view_profiles_handler(message, state)
-
-@router.message(UserForm.viewing_profiles, F.text == "Skip")
-async def skip_profile_handler(message: types.Message, state: FSMContext):
-    """Обработчик пропуска профиля"""
-    # Сохраняем сообщение пользователя
-    with SessionLocal() as session:
-        new_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=message.message_id
-        )
-        session.add(new_message)
+        session.add(bot_message)
         session.commit()
     
     # Переходим к следующему профилю
-    await view_profiles_handler(message, state)
+    await view_profiles_callback(callback, state)
+
+@router.callback_query(UserForm.viewing_profiles, F.data == "skip_profile")
+async def skip_profile_callback(callback: types.CallbackQuery, state: FSMContext):
+    """Обработчик пропуска профиля через callback"""
+    # Очищаем старые сообщения
+    await clean_messages(callback.bot, callback.message.chat.id, callback.message.message_id)
+    
+    # Явно удаляем сообщение с клавиатурой
+    try:
+        await callback.message.delete()
+    except Exception as e:
+        logger.error(f"Error deleting message: {e}")
+    
+    # Отправляем новое сообщение вместо редактирования старого
+    sent_message = await callback.bot.send_message(
+        callback.message.chat.id,
+        "Profile skipped. Loading next profile..."
+    )
+    
+    # Сохраняем сообщение бота
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=callback.message.chat.id,
+            message_id=sent_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Переходим к следующему профилю
+    await view_profiles_callback(callback, state)
+
+@router.callback_query(UserForm.viewing_profiles, F.data == "back_to_menu")
+async def back_to_menu_callback(callback: types.CallbackQuery, state: FSMContext):
+    """Обработчик возврата в меню через callback"""
+    # Очищаем старые сообщения
+    await clean_messages(callback.bot, callback.message.chat.id, callback.message.message_id)
+    
+    # Явно удаляем сообщение с клавиатурой
+    try:
+        await callback.message.delete()
+    except Exception as e:
+        logger.error(f"Error deleting message: {e}")
+    
+    # Отправляем новое сообщение с меню
+    sent_message = await callback.bot.send_message(
+        callback.message.chat.id,
+        "Main Menu", 
+        reply_markup=profile_completion_keyboard
+    )
+    
+    # Сохраняем сообщение бота
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=callback.message.chat.id,
+            message_id=sent_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Устанавливаем состояние редактирования профиля
+    await state.set_state(UserForm.edit_profile)
+    
+    # Отвечаем на callback
+    await callback.answer()
 
 @router.message(UserForm.viewing_profiles, F.text == "Back to Menu")
 async def back_to_menu_handler(message: types.Message, state: FSMContext):

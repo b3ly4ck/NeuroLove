@@ -18,55 +18,37 @@ from handlers.video_processor import (
     OUTPUT_DIR
 )
 from aiogram.types import FSInputFile
+from handlers.shared import UserForm, profile_completion_keyboard
 
 logger = logging.getLogger(__name__)
 router = Router()
 
-class UserForm(StatesGroup):
-    # Account info
-    username = State()
-    user_id = State()
-    # User info 
-    age = State()
-    gender = State()
-    name = State()
-    media = State()
-    photo = State()
-    edit_profile = State()  # State for editing profile
-    delete_confirmation = State()  # New state for confirming deletion
-
-# Create the gender keyboard once at the module level
-gender_keyboard = types.ReplyKeyboardMarkup(
-    keyboard=[
-        [types.KeyboardButton(text="Female")],
-        [types.KeyboardButton(text="Male")],
-        [types.KeyboardButton(text="HELICOPTER")]
-    ],
-    resize_keyboard=True,
-    one_time_keyboard=True
+# Клавиатура для подтверждения совершеннолетия
+is_adult_keyboard = types.InlineKeyboardMarkup(
+    inline_keyboard=[
+        [types.InlineKeyboardButton(text="Yes, I am 18+", callback_data="adult_yes")],
+        [types.InlineKeyboardButton(text="No, I am under 18", callback_data="adult_no")]
+    ]
 )
 
-# Create the profile completion keyboard
-profile_completion_keyboard = types.ReplyKeyboardMarkup(
-    keyboard=[
-        [types.KeyboardButton(text="Edit Profile")],
-        [types.KeyboardButton(text="Meet New People")],
-    ],
-    resize_keyboard=True,
-    one_time_keyboard=True
+# Клавиатура для выбора пола
+gender_keyboard = types.InlineKeyboardMarkup(
+    inline_keyboard=[
+        [types.InlineKeyboardButton(text="Female", callback_data="gender_female")],
+        [types.InlineKeyboardButton(text="Male", callback_data="gender_male")],
+        [types.InlineKeyboardButton(text="HELICOPTER", callback_data="gender_helicopter")]
+    ]
 )
 
-# Create the edit profile keyboard
-edit_profile_keyboard = types.ReplyKeyboardMarkup(
-    keyboard=[
-        [types.KeyboardButton(text="Edit Name")],
-        [types.KeyboardButton(text="Edit Age")],
-        [types.KeyboardButton(text="Edit Gender")],
-        [types.KeyboardButton(text="Edit Media")],
-        [types.KeyboardButton(text="Delete Profile")]
-    ],
-    resize_keyboard=True,
-    one_time_keyboard=True
+# Клавиатура для редактирования профиля
+edit_profile_keyboard = types.InlineKeyboardMarkup(
+    inline_keyboard=[
+        [types.InlineKeyboardButton(text="Edit Name", callback_data="edit_name")],
+        [types.InlineKeyboardButton(text="Edit Gender", callback_data="edit_gender")],
+        [types.InlineKeyboardButton(text="Edit Media", callback_data="edit_media")],
+        [types.InlineKeyboardButton(text="Delete Profile", callback_data="delete_profile")],
+        [types.InlineKeyboardButton(text="Back to Menu", callback_data="back_to_menu")]
+    ]
 )
 
 @router.message(Command("start"))
@@ -75,7 +57,7 @@ async def start_command_handler(message: types.Message, state: FSMContext):
     # Очищаем старые сообщения
     await clean_messages(message.bot, message.chat.id, message.message_id)
     
-    # Сохраняем команду пользователя
+    # Сохраняем сообщение пользователя
     with SessionLocal() as session:
         new_message = DBMessage(
             user_id=message.chat.id,
@@ -83,22 +65,14 @@ async def start_command_handler(message: types.Message, state: FSMContext):
         )
         session.add(new_message)
         session.commit()
-    
-    # Get user id and username and save to state
-    user_id = message.from_user.id
-    username = message.from_user.username
-    
-    # Если у пользователя нет username, создаем ссылку на основе user_id
-    user_reference = username if username else f"tg://user?id={user_id}"
-    
-    # Сохраняем данные в состоянии
-    await state.update_data(user_id=user_id, username=user_reference)
     
     # Отправляем приветственное сообщение
     sent_message = await message.answer(
-        f"Welcome to NeuroLove, {username} 😍\n\nI'll help you find a partner or just friends 👫"
+        "Welcome to the Dating Bot! Let's create your profile.\n\nAre you 18 years or older?",
+        reply_markup=is_adult_keyboard
     )
-    # Сохраняем ответ бота
+    
+    # Сохраняем сообщение бота
     with SessionLocal() as session:
         bot_message = DBMessage(
             user_id=message.chat.id,
@@ -106,114 +80,72 @@ async def start_command_handler(message: types.Message, state: FSMContext):
         )
         session.add(bot_message)
         session.commit()
-
-    # Prompt for age 
-    await asyncio.sleep(2)
-    sent_message = await message.answer('What is your age?')
-    # Сохраняем вопрос про возраст
-    with SessionLocal() as session:
-        bot_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=sent_message.message_id
-        )
-        session.add(bot_message)
-        session.commit()
-        
-    await state.set_state(UserForm.age)
-
-# Age prompt handler 
-@router.message(UserForm.age)
-async def age_handler(message: types.Message, state: FSMContext):
-    # Очищаем старые сообщения
-    await clean_messages(message.bot, message.chat.id, message.message_id)
     
-    # Сохраняем сообщение пользователя
-    with SessionLocal() as session:
-        new_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=message.message_id
-        )
-        session.add(new_message)
-        session.commit()
+    # Устанавливаем состояние для ожидания ответа о возрасте
+    await state.set_state(UserForm.is_adult)
 
-    if message.text.isdigit():
-        age = int(message.text)
-        if age < 18:
-            sent_message = await message.answer("You're too young!")
-            with SessionLocal() as session:
-                bot_message = DBMessage(
-                    user_id=message.chat.id,
-                    message_id=sent_message.message_id
-                )
-                session.add(bot_message)
-                session.commit()
-            await state.clear()
-        else:
-            await state.update_data(age=age)
-            await asyncio.sleep(2)
-            sent_message = await message.answer(
-                'Great! Now tell me your gender?', 
-                reply_markup=gender_keyboard
-            )
-            with SessionLocal() as session:
-                bot_message = DBMessage(
-                    user_id=message.chat.id,
-                    message_id=sent_message.message_id
-                )
-                session.add(bot_message)
-                session.commit()
-            await state.set_state(UserForm.gender)
-    else:
-        sent_message = await message.answer("Please enter a valid age (numbers only).")
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=sent_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
-
-# Gender prompt handler 
-@router.message(UserForm.gender)
-async def gender_handler(message: types.Message, state: FSMContext):
-    # Очищаем старые сообщения
-    await clean_messages(message.bot, message.chat.id, message.message_id)
+@router.callback_query(UserForm.is_adult, F.data == "adult_yes")
+async def process_adult_yes(callback: types.CallbackQuery, state: FSMContext):
+    """Обработчик подтверждения совершеннолетия"""
+    # Сохраняем ID пользователя и имя пользователя
+    user_id = callback.from_user.id
+    username = callback.from_user.username
     
-    # Сохраняем сообщение пользователя
-    with SessionLocal() as session:
-        new_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=message.message_id
-        )
-        session.add(new_message)
-        session.commit()
+    # Обновляем данные пользователя
+    await state.update_data(is_adult=True, age=18, user_id=user_id, username=username)
+    
+    # Редактируем сообщение
+    await callback.message.edit_text(
+        "Great! Now, please select your gender:",
+        reply_markup=gender_keyboard
+    )
+    
+    # Устанавливаем состояние для ожидания выбора пола
+    await state.set_state(UserForm.gender)
+    
+    # Отвечаем на callback, чтобы убрать часы загрузки
+    await callback.answer()
 
-    if message.text in ["Female", "Male", "HELICOPTER"]:
-        await state.update_data(gender=message.text)
-        await asyncio.sleep(2)
-        sent_message = await message.answer(f"Got it! Finally, what is your name?")
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=sent_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
-        await state.set_state(UserForm.name)
-    else:
-        sent_message = await message.answer(
-            "Please select your gender:", 
-            reply_markup=gender_keyboard
-        )
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=sent_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
+@router.callback_query(UserForm.is_adult, F.data == "adult_no")
+async def process_adult_no(callback: types.CallbackQuery, state: FSMContext):
+    """Обработчик отказа от совершеннолетия"""
+    # Редактируем сообщение
+    await callback.message.edit_text(
+        "Sorry, but you must be at least 18 years old to use this bot."
+    )
+    
+    # Сбрасываем состояние
+    await state.clear()
+    
+    # Отвечаем на callback, чтобы убрать часы загрузки
+    await callback.answer()
 
-# Name prompt handler
+@router.callback_query(UserForm.gender)
+async def process_gender_selection(callback: types.CallbackQuery, state: FSMContext):
+    """Обработчик выбора пола"""
+    # Получаем выбранный пол
+    gender_data = callback.data.split("_")[1]
+    gender_map = {
+        "female": "Female",
+        "male": "Male",
+        "helicopter": "HELICOPTER"
+    }
+    gender = gender_map.get(gender_data, "Other")
+    
+    # Обновляем данные пользователя
+    await state.update_data(gender=gender)
+    
+    # Редактируем сообщение
+    await callback.message.edit_text(
+        f"You selected: {gender}\n\nNow, please enter your name:"
+    )
+    
+    # Устанавливаем состояние для ожидания имени
+    await state.set_state(UserForm.name)
+    
+    # Отвечаем на callback, чтобы убрать часы загрузки
+    await callback.answer()
+
 @router.message(UserForm.name)
 async def name_handler(message: types.Message, state: FSMContext):
     # Очищаем старые сообщения
@@ -308,34 +240,59 @@ async def media_handler(message: types.Message, state: FSMContext):
 async def process_photo_and_create_video(message: types.Message, state: FSMContext):
     await handle_photo(message)
     
-    # Создаем и отправляем видео
-    user_id = message.from_user.id
-    image_path = os.path.join(PICTURES_DIR, f"{user_id}.jpg")
-    voice_path = os.path.join(VOICES_DIR, f"{user_id}.ogg")
-    output_path = os.path.join(OUTPUT_DIR, f"video_{user_id}.mp4")
+    # Получаем данные из состояния
+    data = await state.get_data()
     
-    success = await process_video(image_path, voice_path, output_path)
-    if success:
-        # Получаем данные пользователя
-        data = await state.get_data()
+    # Проверяем, есть ли голосовое сообщение
+    if 'voice_file_id' not in data:
+        sent_message = await message.answer("Please send a voice message first.")
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=sent_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
+        return
+    
+    # Получаем пути к файлам
+    image_path = os.path.join(PICTURES_DIR, f"{message.from_user.id}.jpg")
+    voice_path = os.path.join(VOICES_DIR, f"{message.from_user.id}.ogg")
+    output_path = os.path.join(OUTPUT_DIR, f"{message.from_user.id}.mp4")
+    
+    # Создаем видео
+    try:
+        # Отправляем сообщение о создании видео
+        creating_message = await message.answer("Creating your profile video...")
         
-        # Формируем сообщение с профилем
-        confirmation_message = (
-            "Thank you! Here's your complete profile:\n\n"
-            f"👤 Name: {data.get('name')}\n"
-            f"🎂 Age: {data.get('age')}\n"
-            f"🚻 Gender: {data.get('gender')}\n\n"
-        )
+        # Сохраняем сообщение о создании
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=creating_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
         
-        # Отправляем сообщение с профилем
-        profile_message = await message.answer(confirmation_message)
+        # Удаляем сообщение пользователя с фото
+        try:
+            await message.delete()
+        except Exception as e:
+            logger.error(f"Ошибка при удалении сообщения с фото: {e}")
         
-        # Отправляем видео
+        # Создаем видео
+        await process_video(image_path, voice_path, output_path)
+        
+        # Отправляем видео-кружок
         video_message = await message.answer_video_note(
-            video_note=FSInputFile(output_path),
-            duration=10,
-            length=640
+            video_note=FSInputFile(output_path)
         )
+        
+        # Удаляем сообщение о создании
+        try:
+            await creating_message.delete()
+        except Exception as e:
+            logger.error(f"Ошибка при удалении сообщения о создании: {e}")
         
         # Сохраняем пользователя и сообщения в БД
         with SessionLocal() as session:
@@ -350,13 +307,6 @@ async def process_photo_and_create_video(message: types.Message, state: FSMConte
             )
             session.add(new_user)
             
-            # Сохраняем сообщение с профилем
-            profile_msg_db = DBMessage(
-                user_id=message.chat.id,
-                message_id=profile_message.message_id
-            )
-            session.add(profile_msg_db)
-            
             # Сохраняем видеосообщение
             video_msg_db = DBMessage(
                 user_id=message.chat.id,
@@ -370,9 +320,9 @@ async def process_photo_and_create_video(message: types.Message, state: FSMConte
             if os.path.exists(path):
                 os.remove(path)
                 
-        # Отправляем финальное сообщение с клавиатурой
+        # Отправляем финальное сообщение с клавиатурой вместо сводки профиля
         final_message = await message.answer(
-            "Your profile is now complete! 🎉", 
+            "✅ Your profile has been successfully created! You can now edit your profile or start meeting new people.", 
             reply_markup=profile_completion_keyboard
         )
         with SessionLocal() as session:
@@ -384,12 +334,33 @@ async def process_photo_and_create_video(message: types.Message, state: FSMConte
             session.commit()
             
         await state.set_state(UserForm.edit_profile)
+        
+    except Exception as e:
+        logger.error(f"Ошибка при создании видео: {e}")
+        sent_message = await message.answer("Произошла ошибка при создании видео. Пожалуйста, попробуйте еще раз.")
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=sent_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
 
 async def show_completion(message: types.Message, state: FSMContext, file_type: str, file_id: str):
     # Очищаем старые сообщения
     await clean_messages(message.bot, message.chat.id, message.message_id)
     
     data = await state.get_data()
+    
+    # Если user_id отсутствует, используем ID из сообщения
+    if 'user_id' not in data:
+        data['user_id'] = message.from_user.id
+        await state.update_data(user_id=message.from_user.id)
+    
+    # Если username отсутствует, используем username из сообщения
+    if 'username' not in data:
+        data['username'] = message.from_user.username
+        await state.update_data(username=message.from_user.username)
     
     # Сохраняем пользователя в базу данных
     with SessionLocal() as session:
@@ -404,133 +375,66 @@ async def show_completion(message: types.Message, state: FSMContext, file_type: 
         session.add(new_user)
         session.commit()
     
-    confirmation_message = (
-        "Thank you! Here's your complete profile:\n\n"
-        f"👤 Name: {data.get('name')}\n"
-        f"🎂 Age: {data.get('age')}\n"
-        f"🚻 Gender: {data.get('gender')}\n\n"
-    )
-    
-    sent_message = await message.answer(confirmation_message)
-    with SessionLocal() as session:
-        bot_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=sent_message.message_id
-        )
-        session.add(bot_message)
-        session.commit()
-    
-    video_message = await message.answer_video_note(file_id)
-    with SessionLocal() as session:
-        bot_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=video_message.message_id
-        )
-        session.add(bot_message)
-        session.commit()
-
-    final_message = await message.answer(
-        "Your profile is now complete! 🎉", 
+    # Вместо отправки видео и сводки профиля, просто отправляем сообщение об успешном создании
+    completion_message = await message.answer(
+        "✅ Your profile has been successfully created! You can now edit your profile or start meeting new people.",
         reply_markup=profile_completion_keyboard
-    )
-    with SessionLocal() as session:
-        bot_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=final_message.message_id
-        )
-        session.add(bot_message)
-        session.commit()
-    
-    await state.set_state(UserForm.edit_profile)
-
-# EDIT недоделан 
-
-@router.message(F.text == "Edit Profile")
-async def edit_profile_handler(message: types.Message, state: FSMContext):
-    # Очищаем старые сообщения
-    await clean_messages(message.bot, message.chat.id, message.message_id)
-    
-    # Сохраняем сообщение пользователя
-    with SessionLocal() as session:
-        new_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=message.message_id
-        )
-        session.add(new_message)
-        session.commit()
-
-    sent_message = await message.answer(
-        "What would you like to edit?", 
-        reply_markup=edit_profile_keyboard
-    )
-    with SessionLocal() as session:
-        bot_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=sent_message.message_id
-        )
-        session.add(bot_message)
-        session.commit()
-    
-    await state.set_state(UserForm.edit_profile)
-
-# Добавляем обработчик для удаления профиля
-@router.message(UserForm.edit_profile, F.text == "Delete Profile")
-async def delete_profile_handler(message: types.Message, state: FSMContext):
-    # Очищаем старые сообщения
-    await clean_messages(message.bot, message.chat.id, message.message_id)
-    
-    # Создаем клавиатуру для подтверждения
-    confirm_keyboard = types.ReplyKeyboardMarkup(
-        keyboard=[
-            [types.KeyboardButton(text="Yes, delete my profile")],
-            [types.KeyboardButton(text="No, keep my profile")]
-        ],
-        resize_keyboard=True,
-        one_time_keyboard=True
-    )
-    
-    # Сохраняем сообщение пользователя
-    with SessionLocal() as session:
-        new_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=message.message_id
-        )
-        session.add(new_message)
-        session.commit()
-
-    # Отправляем запрос на подтверждение
-    sent_message = await message.answer(
-        "Are you sure you want to delete your profile? This action cannot be undone.",
-        reply_markup=confirm_keyboard
     )
     
     # Сохраняем сообщение бота
     with SessionLocal() as session:
         bot_message = DBMessage(
             user_id=message.chat.id,
-            message_id=sent_message.message_id
+            message_id=completion_message.message_id
         )
         session.add(bot_message)
         session.commit()
     
+    # Устанавливаем состояние редактирования профиля
+    await state.set_state(UserForm.edit_profile)
+
+# Обновляем обработчик редактирования профиля
+@router.callback_query(F.data == "edit_profile")
+async def edit_profile_callback(callback: types.CallbackQuery, state: FSMContext):
+    # Редактируем сообщение
+    await callback.message.edit_text(
+        "What would you like to edit?", 
+        reply_markup=edit_profile_keyboard
+    )
+    
+    # Устанавливаем состояние редактирования профиля
+    await state.set_state(UserForm.edit_profile)
+    
+    # Отвечаем на callback
+    await callback.answer()
+
+# Обработчик для удаления профиля
+@router.callback_query(UserForm.edit_profile, F.data == "delete_profile")
+async def delete_profile_callback(callback: types.CallbackQuery, state: FSMContext):
+    # Создаем клавиатуру для подтверждения
+    confirm_keyboard = types.InlineKeyboardMarkup(
+        inline_keyboard=[
+            [types.InlineKeyboardButton(text="Yes, delete my profile", callback_data="confirm_delete")],
+            [types.InlineKeyboardButton(text="No, keep my profile", callback_data="cancel_delete")]
+        ]
+    )
+    
+    # Редактируем сообщение
+    await callback.message.edit_text(
+        "Are you sure you want to delete your profile? This action cannot be undone.",
+        reply_markup=confirm_keyboard
+    )
+    
     # Устанавливаем состояние подтверждения удаления
     await state.set_state(UserForm.delete_confirmation)
+    
+    # Отвечаем на callback
+    await callback.answer()
 
-@router.message(UserForm.delete_confirmation, F.text == "Yes, delete my profile")
-async def confirm_delete_profile(message: types.Message, state: FSMContext):
-    # Очищаем старые сообщения
-    await clean_messages(message.bot, message.chat.id, message.message_id)
-    
-    user_id = message.from_user.id
-    
-    # Сохраняем сообщение пользователя в отдельной сессии
-    with SessionLocal() as session:
-        new_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=message.message_id
-        )
-        session.add(new_message)
-        session.commit()
+# Обработчик подтверждения удаления профиля
+@router.callback_query(UserForm.delete_confirmation, F.data == "confirm_delete")
+async def confirm_delete_profile_callback(callback: types.CallbackQuery, state: FSMContext):
+    user_id = callback.from_user.id
     
     # Используем отдельные сессии для каждой операции удаления
     try:
@@ -562,20 +466,10 @@ async def confirm_delete_profile(message: types.Message, state: FSMContext):
             session.query(User).filter(User.user_id == user_id).delete()
             session.commit()
         
-        # Отправляем сообщение об успешном удалении
-        sent_message = await message.answer(
-            "Your profile has been successfully deleted. Type /start to create a new profile.",
-            reply_markup=types.ReplyKeyboardRemove()
+        # Редактируем сообщение
+        await callback.message.edit_text(
+            "Your profile has been successfully deleted. Type /start to create a new profile."
         )
-        
-        # Сохраняем сообщение бота в новой сессии
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=sent_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
         
         # Сбрасываем состояние
         await state.clear()
@@ -583,55 +477,31 @@ async def confirm_delete_profile(message: types.Message, state: FSMContext):
     except Exception as e:
         logger.error(f"Error deleting profile: {e}")
         
-        # Отправляем сообщение об ошибке
-        sent_message = await message.answer(
-            "Your profile has been deleted. Type /start to create a new profile.",
-            reply_markup=types.ReplyKeyboardRemove()
+        # Редактируем сообщение
+        await callback.message.edit_text(
+            "Your profile has been deleted. Type /start to create a new profile."
         )
-        
-        # Сохраняем сообщение бота
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=sent_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
         
         # Сбрасываем состояние в любом случае
         await state.clear()
+    
+    # Отвечаем на callback
+    await callback.answer()
 
-@router.message(UserForm.delete_confirmation, F.text == "No, keep my profile")
-async def cancel_delete_profile(message: types.Message, state: FSMContext):
-    # Очищаем старые сообщения
-    await clean_messages(message.bot, message.chat.id, message.message_id)
-    
-    # Сохраняем сообщение пользователя
-    with SessionLocal() as session:
-        new_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=message.message_id
-        )
-        session.add(new_message)
-        session.commit()
-    
-    # Отправляем сообщение о возврате в меню
-    sent_message = await message.answer(
+# Обработчик отмены удаления профиля
+@router.callback_query(UserForm.delete_confirmation, F.data == "cancel_delete")
+async def cancel_delete_profile_callback(callback: types.CallbackQuery, state: FSMContext):
+    # Редактируем сообщение
+    await callback.message.edit_text(
         "Profile deletion cancelled. Returning to the main menu.",
         reply_markup=profile_completion_keyboard
     )
     
-    # Сохраняем сообщение бота
-    with SessionLocal() as session:
-        bot_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=sent_message.message_id
-        )
-        session.add(bot_message)
-        session.commit()
-    
     # Возвращаемся к редактированию профиля
     await state.set_state(UserForm.edit_profile)
+    
+    # Отвечаем на callback
+    await callback.answer()
 
 def register_command_handlers(dp):
     dp.include_router(router)

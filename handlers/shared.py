@@ -9,14 +9,14 @@ class UserForm(StatesGroup):
     username = State()
     user_id = State()
     # User info 
-    age = State()
+    is_adult = State()
     gender = State()
     name = State()
     media = State()
     photo = State()
     # Bot states
     edit_profile = State()  # New state for editing profile, will add more fi
-    completed = State()  # New state for completed profile
+    delete_confirmation = State()
     viewing_profiles = State()  # New state for viewing profiles
 
 # Gender keyboard
@@ -31,12 +31,11 @@ gender_keyboard = types.ReplyKeyboardMarkup(
 )
 
 # Profile completion keyboard
-profile_completion_keyboard = types.ReplyKeyboardMarkup(
-    keyboard=[
-        [types.KeyboardButton(text="Edit Profile")],
-        [types.KeyboardButton(text="View Profiles")],
-    ],
-    resize_keyboard=True
+profile_completion_keyboard = types.InlineKeyboardMarkup(
+    inline_keyboard=[
+        [types.InlineKeyboardButton(text="Edit Profile", callback_data="edit_profile")],
+        [types.InlineKeyboardButton(text="Meet New People", callback_data="meet_people")],
+    ]
 )
 
 # Edit profile keyboard
