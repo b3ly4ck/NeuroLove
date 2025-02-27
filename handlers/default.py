@@ -481,7 +481,13 @@ async def confirm_delete_profile_callback(callback: types.CallbackQuery, state: 
             callback.message.chat.id,
             "Your profile has been successfully deleted. Type /start to create a new profile."
         )
-        
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=callback.message.chat.id,
+                message_id=sent_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
         # Сбрасываем состояние
         await state.clear()
         
@@ -493,6 +499,13 @@ async def confirm_delete_profile_callback(callback: types.CallbackQuery, state: 
             callback.message.chat.id,
             "Your profile has been deleted. Type /start to create a new profile."
         )
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=callback.message.chat.id,
+                message_id=sent_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
         
         # Сбрасываем состояние в любом случае
         await state.clear()
