@@ -222,7 +222,25 @@ async def media_handler(message: types.Message, state: FSMContext):
         await state.set_state(UserForm.photo)
         return
     elif message.video_note:
-        await state.update_data(media_type="video_note", media_file_id=message.video_note.file_id)
+        # Сохраняем ID оригинального видеосообщения пользователя
+        user_video_message_id = message.message_id
+        logger.info(f"Получено видеосообщение от пользователя с ID: {user_video_message_id}")
+        
+        # Сохраняем данные о видео
+        await state.update_data(
+            media_type="video_note", 
+            media_file_id=message.video_note.file_id,
+            user_video_message_id=user_video_message_id  # Сохраняем ID оригинального сообщения
+        )
+        
+        # Пытаемся удалить оригинальное видеосообщение пользователя
+        try:
+            await message.delete()
+            logger.info(f"Удалено оригинальное видеосообщение пользователя с ID: {user_video_message_id}")
+        except Exception as e:
+            logger.error(f"Ошибка при удалении оригинального видеосообщения: {e}")
+        
+        # Продолжаем обработку
         await show_completion(message, state, "video_note", message.video_note.file_id)
         return
     else:

@@ -107,19 +107,45 @@ async def view_profiles_callback(callback: types.CallbackQuery, state: FSMContex
     # Удаляем сообщение с кнопками
     try:
         await callback.message.delete()
+        logger.info(f"Удалено сообщение с кнопками: {callback.message.message_id}")
         
         # Получаем данные состояния
         data = await state.get_data()
+        logger.info(f"Данные состояния пользователя при 'Meet New People': {data}")
         
-        # Если есть ID видеосообщения, удаляем его тоже
+        # Если есть ID видеосообщения бота, удаляем его
         if 'video_message_id' in data:
+            video_message_id = data['video_message_id']
+            logger.info(f"Найден ID видеосообщения бота в состоянии: {video_message_id}")
+            
             try:
                 await callback.bot.delete_message(
                     callback.message.chat.id,
-                    data['video_message_id']
+                    video_message_id
                 )
+                logger.info(f"Успешно удалено видеосообщение бота с ID: {video_message_id}")
             except Exception as e:
-                logger.error(f"Ошибка при удалении видеосообщения: {e}")
+                logger.error(f"Ошибка при удалении видеосообщения бота {video_message_id}: {e}")
+            
+            # Удаляем ID видеосообщения из состояния
+            await state.update_data(video_message_id=None)
+        
+        # Если есть ID оригинального видеосообщения пользователя, удаляем его тоже
+        if 'user_video_message_id' in data:
+            user_video_id = data['user_video_message_id']
+            logger.info(f"Найден ID оригинального видеосообщения пользователя: {user_video_id}")
+            
+            try:
+                await callback.bot.delete_message(
+                    callback.message.chat.id,
+                    user_video_id
+                )
+                logger.info(f"Успешно удалено оригинальное видеосообщение пользователя с ID: {user_video_id}")
+            except Exception as e:
+                logger.error(f"Ошибка при удалении оригинального видеосообщения пользователя {user_video_id}: {e}")
+            
+            # Удаляем ID из состояния
+            await state.update_data(user_video_message_id=None)
     except Exception as e:
         logger.error(f"Ошибка при удалении сообщения: {e}")
     
@@ -726,15 +752,39 @@ async def view_own_profile_callback(callback: types.CallbackQuery, state: FSMCon
         # Получаем данные состояния
         data = await state.get_data()
         
-        # Если есть ID видеосообщения, удаляем его тоже
+        # Если есть ID видеосообщения бота, удаляем его
         if 'video_message_id' in data:
+            video_message_id = data['video_message_id']
+            logger.info(f"Найден ID видеосообщения бота в состоянии: {video_message_id}")
+            
             try:
                 await callback.bot.delete_message(
                     callback.message.chat.id,
-                    data['video_message_id']
+                    video_message_id
                 )
+                logger.info(f"Успешно удалено видеосообщение бота с ID: {video_message_id}")
             except Exception as e:
-                logger.error(f"Ошибка при удалении видеосообщения: {e}")
+                logger.error(f"Ошибка при удалении видеосообщения бота {video_message_id}: {e}")
+            
+            # Удаляем ID видеосообщения из состояния
+            await state.update_data(video_message_id=None)
+        
+        # Если есть ID оригинального видеосообщения пользователя, удаляем его тоже
+        if 'user_video_message_id' in data:
+            user_video_id = data['user_video_message_id']
+            logger.info(f"Найден ID оригинального видеосообщения пользователя: {user_video_id}")
+            
+            try:
+                await callback.bot.delete_message(
+                    callback.message.chat.id,
+                    user_video_id
+                )
+                logger.info(f"Успешно удалено оригинальное видеосообщение пользователя с ID: {user_video_id}")
+            except Exception as e:
+                logger.error(f"Ошибка при удалении оригинального видеосообщения пользователя {user_video_id}: {e}")
+            
+            # Удаляем ID из состояния
+            await state.update_data(user_video_message_id=None)
     except Exception as e:
         logger.error(f"Ошибка при удалении сообщения: {e}")
     

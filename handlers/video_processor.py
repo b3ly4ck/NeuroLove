@@ -7,6 +7,7 @@ import logging
 from aiogram.types import FSInputFile
 from db.users_db import SessionLocal, Message as DBMessage
 from utils.message_cleaner import clean_messages
+from aiogram.fsm.context import FSMContext
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -158,8 +159,16 @@ async def create_video(message: types.Message):
             session.commit()
 
 @router.message(F.video_note)
-async def handle_video_note(message: types.Message):
+async def handle_video_note(message: types.Message, state: FSMContext):
     try:
+        # Получаем текущее состояние пользователя
+        current_state = await state.get_state()
+        
+        # Если пользователь находится в процессе регистрации, не удаляем видеосообщение
+        if current_state in ["UserForm:media", "UserForm:voice", "UserForm:photo"]:
+            logger.info(f"Пользователь {message.from_user.id} в процессе регистрации, пропускаем удаление видео")
+            return
+        
         # Очищаем старые сообщения
         await clean_messages(message.bot, message.chat.id, message.message_id)
         
