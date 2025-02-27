@@ -7,6 +7,7 @@ from handlers.video_processor import router as video_router
 from handlers.default import router as default_router
 from handlers.profile_viewer import router as profile_viewer_router
 from db.users_db import Base, engine
+import logging
 
 # Создаем таблицы при запуске
 Base.metadata.create_all(bind=engine)

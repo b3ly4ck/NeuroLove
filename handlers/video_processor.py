@@ -155,4 +155,31 @@ async def create_video(message: types.Message):
                 message_id=sent_message.message_id
             )
             session.add(bot_message)
-            session.commit() 
+            session.commit()
+
+@router.message(F.video_note)
+async def handle_video_note(message: types.Message):
+    try:
+        # Очищаем старые сообщения
+        await clean_messages(message.bot, message.chat.id, message.message_id)
+        
+        # Сохраняем сообщение пользователя в БД
+        with SessionLocal() as session:
+            new_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=message.message_id
+            )
+            session.add(new_message)
+            session.commit()
+        
+        # Удаляем сообщение пользователя с видеокружком
+        try:
+            await message.delete()
+            logger.info(f"Удалено видео-сообщение от пользователя {message.from_user.id}")
+        except Exception as e:
+            logger.error(f"Ошибка при удалении видео-сообщения: {e}")
+            
+        logger.info(f"Видеокружок обработан от пользователя {message.from_user.id}")
+        
+    except Exception as e:
+        logger.error(f"Ошибка при обработке видеокружка: {e}") 

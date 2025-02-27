@@ -40,13 +40,12 @@ def resize_to_square(image_path: str, size: int = 640):
 
 @router.message(F.photo)
 async def handle_photo(message: types.Message):
-    """Обработчик фотографий"""
     try:
         # Очищаем старые сообщения
         await clean_messages(message.bot, message.chat.id, message.message_id)
         
         # Получаем фото максимального размера
-        photo: PhotoSize = message.photo[-1]
+        photo = message.photo[-1]
         
         # Используем только ID пользователя для имени файла
         file_name = f"{message.from_user.id}.jpg"
@@ -70,8 +69,12 @@ async def handle_photo(message: types.Message):
             session.add(new_message)
             session.commit()
         
-        # Отправляем ответ и сохраняем его в БД
-
+        # Удаляем сообщение пользователя с фото
+        try:
+            await message.delete()
+            logger.info(f"Удалено фото-сообщение от пользователя {message.from_user.id}")
+        except Exception as e:
+            logger.error(f"Ошибка при удалении фото-сообщения: {e}")
             
         logger.info(f"Изображение сохранено и обработано: {file_path}")
         
