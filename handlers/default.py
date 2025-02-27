@@ -441,12 +441,12 @@ async def delete_profile_callback(callback: types.CallbackQuery, state: FSMConte
 # Обработчик подтверждения удаления профиля
 @router.callback_query(UserForm.delete_confirmation, F.data == "confirm_delete")
 async def confirm_delete_profile_callback(callback: types.CallbackQuery, state: FSMContext):
+    """Обработчик подтверждения удаления профиля"""
     user_id = callback.from_user.id
     
-    # Используем отдельные сессии для каждой операции удаления
     try:
-        # Очищаем старые сообщения перед удалением профиля
-        await clean_messages(callback.bot, callback.message.chat.id, callback.message.message_id)
+        # Очищаем все сообщения бота в чате перед удалением профиля
+        await clean_messages(callback.bot, callback.message.chat.id)
         
         # 1. Удаляем просмотры профилей
         with SessionLocal() as session:
