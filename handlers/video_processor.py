@@ -8,6 +8,7 @@ from aiogram.types import FSInputFile
 from db.users_db import SessionLocal, Message as DBMessage
 from utils.message_cleaner import clean_messages
 from aiogram.fsm.context import FSMContext
+import asyncio
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -169,24 +170,44 @@ async def handle_video_note(message: types.Message, state: FSMContext):
             logger.info(f"Пользователь {message.from_user.id} в процессе регистрации, пропускаем удаление видео")
             return
         
-        # Очищаем старые сообщения
-        await clean_messages(message.bot, message.chat.id, message.message_id)
-        
-        # Сохраняем сообщение пользователя в БД
-        with SessionLocal() as session:
-            new_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=message.message_id
-            )
-            session.add(new_message)
-            session.commit()
-        
-        # Удаляем сообщение пользователя с видеокружком
+        # Удаляем ТОЛЬКО текущее видеосообщение, а не всю переписку
         try:
             await message.delete()
             logger.info(f"Удалено видео-сообщение от пользователя {message.from_user.id}")
         except Exception as e:
             logger.error(f"Ошибка при удалении видео-сообщения: {e}")
+        
+        # Отправляем сообщение пользователю, что видеосообщения обрабатываются только в контексте регистрации
+        sent_message = await message.answer(
+            "Видеосообщения обрабатываются только в процессе регистрации или редактирования профиля."
+        )
+        
+        # Сохраняем сообщение бота в БД
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=sent_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
+        
+        # Ждем 2 секунды
+        await asyncio.sleep(2)
+        
+        # Удаляем информационное сообщение
+        try:
+            await sent_message.delete()
+            logger.info(f"Удалено информационное сообщение с ID: {sent_message.message_id}")
+            
+            # Удаляем запись о сообщении из БД
+            with SessionLocal() as session:
+                session.query(DBMessage).filter(
+                    DBMessage.user_id == message.chat.id,
+                    DBMessage.message_id == sent_message.message_id
+                ).delete()
+                session.commit()
+        except Exception as e:
+            logger.error(f"Ошибка при удалении информационного сообщения: {e}")
             
         logger.info(f"Видеокружок обработан от пользователя {message.from_user.id}")
         

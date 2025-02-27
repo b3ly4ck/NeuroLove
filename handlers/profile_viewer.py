@@ -263,8 +263,23 @@ async def profile_action_callback(callback: types.CallbackQuery, state: FSMConte
     else:
         await callback.answer("You skipped this profile")
     
-    # Очищаем старые сообщения
-    await clean_messages(callback.bot, callback.message.chat.id, callback.message.message_id)
+    # Сначала удаляем текущее сообщение с инструкцией и кнопками
+    try:
+        await callback.message.delete()
+        logger.info(f"Удалено сообщение с инструкцией и кнопками: {callback.message.message_id}")
+        
+        # Удаляем запись из базы данных
+        with SessionLocal() as session:
+            session.query(DBMessage).filter(
+                DBMessage.user_id == callback.message.chat.id,
+                DBMessage.message_id == callback.message.message_id
+            ).delete()
+            session.commit()
+    except Exception as e:
+        logger.error(f"Ошибка при удалении сообщения с инструкцией: {e}")
+    
+    # Затем очищаем остальные сообщения
+    await clean_messages(callback.bot, callback.message.chat.id, None)
     
     # Получаем следующий профиль
     profiles = await get_matching_profiles(callback.from_user.id)
