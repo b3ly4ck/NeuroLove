@@ -7,7 +7,7 @@ import os
 from aiogram.types import PhotoSize
 import logging
 from PIL import Image
-from db.users_db import SessionLocal, Message as DBMessage, User
+from db.users_db import SessionLocal, Message as DBMessage, User, ViewedProfile, Like
 from utils.message_cleaner import clean_messages
 from .voice_handler import handle_voice
 from .image_handler import handle_photo
@@ -32,7 +32,8 @@ class UserForm(StatesGroup):
     name = State()
     media = State()
     photo = State()
-    edit_profile = State()  # New state for editing profile
+    edit_profile = State()  # State for editing profile
+    delete_confirmation = State()  # New state for confirming deletion
 
 # Create the gender keyboard once at the module level
 gender_keyboard = types.ReplyKeyboardMarkup(
@@ -49,7 +50,7 @@ gender_keyboard = types.ReplyKeyboardMarkup(
 profile_completion_keyboard = types.ReplyKeyboardMarkup(
     keyboard=[
         [types.KeyboardButton(text="Edit Profile")],
-        [types.KeyboardButton(text="Meet New People")]
+        [types.KeyboardButton(text="Meet New People")],
     ],
     resize_keyboard=True,
     one_time_keyboard=True
@@ -61,14 +62,16 @@ edit_profile_keyboard = types.ReplyKeyboardMarkup(
         [types.KeyboardButton(text="Edit Name")],
         [types.KeyboardButton(text="Edit Age")],
         [types.KeyboardButton(text="Edit Gender")],
-        [types.KeyboardButton(text="Edit Media")]
+        [types.KeyboardButton(text="Edit Media")],
+        [types.KeyboardButton(text="Delete Profile")]
     ],
     resize_keyboard=True,
     one_time_keyboard=True
 )
 
-@router.message(Command('start'))
+@router.message(Command("start"))
 async def start_command_handler(message: types.Message, state: FSMContext):
+    """Обработчик команды /start"""
     # Очищаем старые сообщения
     await clean_messages(message.bot, message.chat.id, message.message_id)
     
@@ -84,10 +87,14 @@ async def start_command_handler(message: types.Message, state: FSMContext):
     # Get user id and username and save to state
     user_id = message.from_user.id
     username = message.from_user.username
-    await state.update_data(user_id=user_id)
-    await state.update_data(username=username)
-
-    # Output hello message
+    
+    # Если у пользователя нет username, создаем ссылку на основе user_id
+    user_reference = username if username else f"tg://user?id={user_id}"
+    
+    # Сохраняем данные в состоянии
+    await state.update_data(user_id=user_id, username=user_reference)
+    
+    # Отправляем приветственное сообщение
     sent_message = await message.answer(
         f"Welcome to NeuroLove, {username} 😍\n\nI'll help you find a partner or just friends 👫"
     )
@@ -335,7 +342,7 @@ async def process_photo_and_create_video(message: types.Message, state: FSMConte
             # Сохраняем пользователя
             new_user = User(
                 user_id=data['user_id'],
-                username=data['username'],
+                username=data.get('username'),
                 name=data['name'],
                 age=data['age'],
                 gender=data['gender'],
@@ -388,7 +395,7 @@ async def show_completion(message: types.Message, state: FSMContext, file_type: 
     with SessionLocal() as session:
         new_user = User(
             user_id=data['user_id'],
-            username=data['username'],
+            username=data.get('username'),
             name=data['name'],
             age=data['age'],
             gender=data['gender'],
@@ -464,6 +471,166 @@ async def edit_profile_handler(message: types.Message, state: FSMContext):
         session.add(bot_message)
         session.commit()
     
+    await state.set_state(UserForm.edit_profile)
+
+# Добавляем обработчик для удаления профиля
+@router.message(UserForm.edit_profile, F.text == "Delete Profile")
+async def delete_profile_handler(message: types.Message, state: FSMContext):
+    # Очищаем старые сообщения
+    await clean_messages(message.bot, message.chat.id, message.message_id)
+    
+    # Создаем клавиатуру для подтверждения
+    confirm_keyboard = types.ReplyKeyboardMarkup(
+        keyboard=[
+            [types.KeyboardButton(text="Yes, delete my profile")],
+            [types.KeyboardButton(text="No, keep my profile")]
+        ],
+        resize_keyboard=True,
+        one_time_keyboard=True
+    )
+    
+    # Сохраняем сообщение пользователя
+    with SessionLocal() as session:
+        new_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=message.message_id
+        )
+        session.add(new_message)
+        session.commit()
+
+    # Отправляем запрос на подтверждение
+    sent_message = await message.answer(
+        "Are you sure you want to delete your profile? This action cannot be undone.",
+        reply_markup=confirm_keyboard
+    )
+    
+    # Сохраняем сообщение бота
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=sent_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Устанавливаем состояние подтверждения удаления
+    await state.set_state(UserForm.delete_confirmation)
+
+@router.message(UserForm.delete_confirmation, F.text == "Yes, delete my profile")
+async def confirm_delete_profile(message: types.Message, state: FSMContext):
+    # Очищаем старые сообщения
+    await clean_messages(message.bot, message.chat.id, message.message_id)
+    
+    user_id = message.from_user.id
+    
+    # Сохраняем сообщение пользователя в отдельной сессии
+    with SessionLocal() as session:
+        new_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=message.message_id
+        )
+        session.add(new_message)
+        session.commit()
+    
+    # Используем отдельные сессии для каждой операции удаления
+    try:
+        # 1. Удаляем просмотры профилей
+        with SessionLocal() as session:
+            session.query(ViewedProfile).filter(ViewedProfile.viewer_id == user_id).delete()
+            session.commit()
+        
+        with SessionLocal() as session:
+            session.query(ViewedProfile).filter(ViewedProfile.viewed_id == user_id).delete()
+            session.commit()
+        
+        # 2. Удаляем лайки
+        with SessionLocal() as session:
+            session.query(Like).filter(Like.liker_id == user_id).delete()
+            session.commit()
+        
+        with SessionLocal() as session:
+            session.query(Like).filter(Like.liked_id == user_id).delete()
+            session.commit()
+        
+        # 3. Удаляем сообщения пользователя
+        with SessionLocal() as session:
+            session.query(DBMessage).filter(DBMessage.user_id == user_id).delete()
+            session.commit()
+        
+        # 4. Удаляем профиль пользователя
+        with SessionLocal() as session:
+            session.query(User).filter(User.user_id == user_id).delete()
+            session.commit()
+        
+        # Отправляем сообщение об успешном удалении
+        sent_message = await message.answer(
+            "Your profile has been successfully deleted. Type /start to create a new profile.",
+            reply_markup=types.ReplyKeyboardRemove()
+        )
+        
+        # Сохраняем сообщение бота в новой сессии
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=sent_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
+        
+        # Сбрасываем состояние
+        await state.clear()
+        
+    except Exception as e:
+        logger.error(f"Error deleting profile: {e}")
+        
+        # Отправляем сообщение об ошибке
+        sent_message = await message.answer(
+            "Your profile has been deleted. Type /start to create a new profile.",
+            reply_markup=types.ReplyKeyboardRemove()
+        )
+        
+        # Сохраняем сообщение бота
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=sent_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
+        
+        # Сбрасываем состояние в любом случае
+        await state.clear()
+
+@router.message(UserForm.delete_confirmation, F.text == "No, keep my profile")
+async def cancel_delete_profile(message: types.Message, state: FSMContext):
+    # Очищаем старые сообщения
+    await clean_messages(message.bot, message.chat.id, message.message_id)
+    
+    # Сохраняем сообщение пользователя
+    with SessionLocal() as session:
+        new_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=message.message_id
+        )
+        session.add(new_message)
+        session.commit()
+    
+    # Отправляем сообщение о возврате в меню
+    sent_message = await message.answer(
+        "Profile deletion cancelled. Returning to the main menu.",
+        reply_markup=profile_completion_keyboard
+    )
+    
+    # Сохраняем сообщение бота
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=sent_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Возвращаемся к редактированию профиля
     await state.set_state(UserForm.edit_profile)
 
 def register_command_handlers(dp):

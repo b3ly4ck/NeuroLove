@@ -5,6 +5,7 @@ from handlers.voice_handler import router as voice_router
 from handlers.image_handler import router as image_router
 from handlers.video_processor import router as video_router
 from handlers.default import router as default_router
+from handlers.profile_viewer import router as profile_viewer_router
 from db.users_db import Base, engine
 
 # Создаем таблицы при запуске
@@ -17,7 +18,7 @@ async def main():
     dp.include_router(voice_router)
     dp.include_router(image_router)
     dp.include_router(video_router)
-    
+    dp.include_router(profile_viewer_router)
     
     # Запускаем бота
     try:

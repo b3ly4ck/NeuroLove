@@ -1,6 +1,7 @@
-from sqlalchemy import create_engine, Column, Integer, String, ForeignKey, BigInteger
+from sqlalchemy import create_engine, Column, Integer, String, ForeignKey, BigInteger, DateTime, UniqueConstraint
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
+import datetime
 
 DATABASE_URL = "postgresql://postgres:414444414444Bb!@localhost:5432/users_db"
 engine = create_engine(DATABASE_URL)
@@ -13,7 +14,7 @@ class User(Base):
     __tablename__ = 'users'
 
     user_id = Column(BigInteger, primary_key=True)  # Telegram user ID
-    username = Column(String(50), unique=True, nullable=False)  # Telegram username
+    username = Column(String(50), nullable=True)  # Telegram username, убираем unique=True
     name = Column(String(100))
     age = Column(Integer)
     gender = Column(String)  # Добавьте это поле
@@ -24,4 +25,29 @@ class Message(Base):
 
     id = Column(Integer, primary_key=True)
     user_id = Column(BigInteger)  # Telegram chat/user ID
-    message_id = Column(Integer)  # Telegram message ID 
+    message_id = Column(Integer)  # Telegram message ID
+
+class ViewedProfile(Base):
+    __tablename__ = 'viewed_profiles'
+
+    id = Column(Integer, primary_key=True)
+    viewer_id = Column(BigInteger, nullable=False)  # ID пользователя, который просматривает
+    viewed_id = Column(BigInteger, nullable=False)  # ID пользователя, которого просмотрели
+    viewed_at = Column(DateTime, default=datetime.datetime.utcnow)  # Время просмотра
+    
+    # Создаем уникальный индекс, чтобы пара viewer_id и viewed_id была уникальной
+    __table_args__ = (
+        UniqueConstraint('viewer_id', 'viewed_id', name='uix_viewer_viewed'),
+    ) 
+
+class Like(Base):
+    __tablename__ = 'likes'
+
+    id = Column(Integer, primary_key=True)
+    liker_id = Column(BigInteger, nullable=False)  # ID пользователя, который ставит лайк
+    liked_id = Column(BigInteger, nullable=False)  # ID пользователя, которому поставили лайк
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    
+    __table_args__ = (
+        UniqueConstraint('liker_id', 'liked_id', name='uix_liker_liked'),
+    ) 
