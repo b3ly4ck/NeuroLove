@@ -18,7 +18,7 @@ from handlers.video_processor import (
     OUTPUT_DIR
 )
 from aiogram.types import FSInputFile
-from handlers.shared import UserForm, profile_completion_keyboard
+from handlers.shared import UserForm, profile_completion_keyboard, main_menu_keyboard
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -240,101 +240,93 @@ async def media_handler(message: types.Message, state: FSMContext):
 async def process_photo_and_create_video(message: types.Message, state: FSMContext):
     await handle_photo(message)
     
-    # Получаем данные из состояния
     data = await state.get_data()
+    user_id = data.get('user_id', message.from_user.id)
     
-    # Проверяем, есть ли голосовое сообщение
-    if 'voice_file_id' not in data:
-        sent_message = await message.answer("Please send a voice message first.")
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=sent_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
+    # Пути к файлам
+    image_path = os.path.join(PICTURES_DIR, f"{user_id}.jpg")
+    voice_path = os.path.join(VOICES_DIR, f"{user_id}.ogg")
+    output_path = os.path.join(OUTPUT_DIR, f"{user_id}.mp4")
+    
+    # Проверяем наличие файлов
+    if not os.path.exists(image_path):
+        await message.answer("Изображение не найдено. Пожалуйста, отправьте фото снова.")
         return
     
-    # Получаем пути к файлам
-    image_path = os.path.join(PICTURES_DIR, f"{message.from_user.id}.jpg")
-    voice_path = os.path.join(VOICES_DIR, f"{message.from_user.id}.ogg")
-    output_path = os.path.join(OUTPUT_DIR, f"{message.from_user.id}.mp4")
+    if not os.path.exists(voice_path):
+        await message.answer("Голосовое сообщение не найдено. Пожалуйста, отправьте голосовое сообщение снова.")
+        return
     
     # Создаем видео
     try:
-        # Отправляем сообщение о создании видео
-        creating_message = await message.answer("Creating your profile video...")
+        # Очищаем старые сообщения
+        await clean_messages(message.bot, message.chat.id, message.message_id)
         
-        # Сохраняем сообщение о создании
+        # Отправляем сообщение о начале обработки
+        processing_message = await message.answer("Creating your video message...")
+        
+        # Сохраняем сообщение о начале обработки
         with SessionLocal() as session:
             bot_message = DBMessage(
                 user_id=message.chat.id,
-                message_id=creating_message.message_id
+                message_id=processing_message.message_id
             )
             session.add(bot_message)
             session.commit()
-        
-        # Удаляем сообщение пользователя с фото
-        try:
-            await message.delete()
-        except Exception as e:
-            logger.error(f"Ошибка при удалении сообщения с фото: {e}")
         
         # Создаем видео
         await process_video(image_path, voice_path, output_path)
         
-        # Отправляем видео-кружок
-        video_message = await message.answer_video_note(
-            video_note=FSInputFile(output_path)
-        )
-        
-        # Удаляем сообщение о создании
-        try:
-            await creating_message.delete()
-        except Exception as e:
-            logger.error(f"Ошибка при удалении сообщения о создании: {e}")
-        
-        # Сохраняем пользователя и сообщения в БД
-        with SessionLocal() as session:
-            # Сохраняем пользователя
-            new_user = User(
-                user_id=data['user_id'],
-                username=data.get('username'),
-                name=data['name'],
-                age=data['age'],
-                gender=data['gender'],
-                video_file_id=video_message.video_note.file_id
-            )
-            session.add(new_user)
+        # Проверяем, что видео создано
+        if os.path.exists(output_path):
+            # Отправляем видео как видеозаметку
+            video_file = FSInputFile(output_path)
+            video_message = await message.answer_video_note(video_file)
             
-            # Сохраняем видеосообщение
-            video_msg_db = DBMessage(
-                user_id=message.chat.id,
-                message_id=video_message.message_id
-            )
-            session.add(video_msg_db)
-            session.commit()
+            # Сохраняем ID видеосообщения в состоянии пользователя
+            await state.update_data(video_message_id=video_message.message_id)
             
-        # Очищаем временные файлы
-        for path in [image_path, voice_path, output_path]:
-            if os.path.exists(path):
-                os.remove(path)
+            # Сохраняем пользователя и сообщения в БД
+            with SessionLocal() as session:
+                # Сохраняем пользователя
+                new_user = User(
+                    user_id=data['user_id'],
+                    username=data.get('username'),
+                    name=data['name'],
+                    age=data['age'],
+                    gender=data['gender'],
+                    video_file_id=video_message.video_note.file_id
+                )
+                session.add(new_user)
                 
-        # Отправляем финальное сообщение с клавиатурой вместо сводки профиля
-        final_message = await message.answer(
-            "✅ Your profile has been successfully created! You can now edit your profile or start meeting new people.", 
-            reply_markup=profile_completion_keyboard
-        )
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=final_message.message_id
+                # Сохраняем видеосообщение
+                video_msg_db = DBMessage(
+                    user_id=message.chat.id,
+                    message_id=video_message.message_id
+                )
+                session.add(video_msg_db)
+                session.commit()
+                
+            # Очищаем временные файлы
+            for path in [image_path, voice_path, output_path]:
+                if os.path.exists(path):
+                    os.remove(path)
+                    
+            # Отправляем финальное сообщение с клавиатурой вместо сводки профиля
+            final_message = await message.answer(
+                "✅ Your profile has been successfully created! You can now edit your profile or start meeting new people.", 
+                reply_markup=profile_completion_keyboard
             )
-            session.add(bot_message)
-            session.commit()
+            with SessionLocal() as session:
+                bot_message = DBMessage(
+                    user_id=message.chat.id,
+                    message_id=final_message.message_id
+                )
+                session.add(bot_message)
+                session.commit()
+                
+            await state.set_state(UserForm.edit_profile)
             
-        await state.set_state(UserForm.edit_profile)
-        
     except Exception as e:
         logger.error(f"Ошибка при создании видео: {e}")
         sent_message = await message.answer("Произошла ошибка при создании видео. Пожалуйста, попробуйте еще раз.")
@@ -375,13 +367,28 @@ async def show_completion(message: types.Message, state: FSMContext, file_type: 
         session.add(new_user)
         session.commit()
     
-    # Вместо отправки видео и сводки профиля, просто отправляем сообщение об успешном создании
+    # Отправляем видеосообщение пользователю
+    video_message = await message.answer_video_note(file_id)
+    
+    # Сохраняем ID видеосообщения в состоянии пользователя
+    await state.update_data(video_message_id=video_message.message_id)
+    
+    # Сохраняем сообщение бота в базе данных
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=video_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Отправляем сообщение об успешном создании с inline кнопками
     completion_message = await message.answer(
         "✅ Your profile has been successfully created! You can now edit your profile or start meeting new people.",
         reply_markup=profile_completion_keyboard
     )
     
-    # Сохраняем сообщение бота
+    # Сохраняем сообщение бота в базе данных, чтобы потом его можно было удалить
     with SessionLocal() as session:
         bot_message = DBMessage(
             user_id=message.chat.id,
@@ -438,6 +445,9 @@ async def confirm_delete_profile_callback(callback: types.CallbackQuery, state: 
     
     # Используем отдельные сессии для каждой операции удаления
     try:
+        # Очищаем старые сообщения перед удалением профиля
+        await clean_messages(callback.bot, callback.message.chat.id, callback.message.message_id)
+        
         # 1. Удаляем просмотры профилей
         with SessionLocal() as session:
             session.query(ViewedProfile).filter(ViewedProfile.viewer_id == user_id).delete()
@@ -466,8 +476,9 @@ async def confirm_delete_profile_callback(callback: types.CallbackQuery, state: 
             session.query(User).filter(User.user_id == user_id).delete()
             session.commit()
         
-        # Редактируем сообщение
-        await callback.message.edit_text(
+        # Отправляем новое сообщение вместо редактирования
+        sent_message = await callback.bot.send_message(
+            callback.message.chat.id,
             "Your profile has been successfully deleted. Type /start to create a new profile."
         )
         
@@ -477,8 +488,9 @@ async def confirm_delete_profile_callback(callback: types.CallbackQuery, state: 
     except Exception as e:
         logger.error(f"Error deleting profile: {e}")
         
-        # Редактируем сообщение
-        await callback.message.edit_text(
+        # Отправляем новое сообщение вместо редактирования
+        sent_message = await callback.bot.send_message(
+            callback.message.chat.id,
             "Your profile has been deleted. Type /start to create a new profile."
         )
         

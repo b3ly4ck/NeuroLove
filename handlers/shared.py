@@ -33,8 +33,8 @@ gender_keyboard = types.ReplyKeyboardMarkup(
 # Profile completion keyboard
 profile_completion_keyboard = types.InlineKeyboardMarkup(
     inline_keyboard=[
-        [types.InlineKeyboardButton(text="Edit Profile", callback_data="edit_profile")],
         [types.InlineKeyboardButton(text="Meet New People", callback_data="meet_people")],
+        [types.InlineKeyboardButton(text="View Profile", callback_data="view_profile")],
     ]
 )
 
@@ -48,4 +48,12 @@ edit_profile_keyboard = types.ReplyKeyboardMarkup(
     ],
     resize_keyboard=True,
     one_time_keyboard=True
+)
+
+# Основная клавиатура для главного меню (обычные кнопки)
+main_menu_keyboard = types.ReplyKeyboardMarkup(
+    keyboard=[
+        [types.KeyboardButton(text="Meet New People"), types.KeyboardButton(text="View My Profile")]
+    ],
+    resize_keyboard=True
 )

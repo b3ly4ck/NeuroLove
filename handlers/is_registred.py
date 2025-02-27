@@ -2,7 +2,7 @@ from aiogram import Router, types, F
 from db.users_db import SessionLocal, User, Message as DBMessage
 from utils.message_cleaner import clean_messages
 from aiogram.fsm.context import FSMContext
-from .default import start_command_handler, UserForm, profile_completion_keyboard
+from .default import start_command_handler, UserForm, profile_completion_keyboard, main_menu_keyboard
 import logging
 
 logger = logging.getLogger(__name__)
@@ -40,7 +40,7 @@ async def check_registration(message: types.Message, state: FSMContext):
     if is_registered:
         sent_message = await message.answer(
             "С возвращением! Вы уже зарегистрированы.",
-            reply_markup=profile_completion_keyboard
+            reply_markup=main_menu_keyboard  # Используем клавиатуру с обычными кнопками
         )
         # Сохраняем ответ бота
         with SessionLocal() as session:
