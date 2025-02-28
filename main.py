@@ -6,6 +6,7 @@ from handlers.image_handler import router as image_router
 from handlers.video_processor import router as video_router
 from handlers.default import router as default_router
 from handlers.profile_viewer import router as profile_viewer_router
+from handlers.functions import router as functions_router
 from db.users_db import Base, engine
 import logging
 
@@ -16,6 +17,7 @@ async def main():
     # Регистрируем все роутеры
     dp.include_router(reg_router)
     dp.include_router(default_router)
+    dp.include_router(functions_router)
     dp.include_router(voice_router)
     dp.include_router(image_router)
     dp.include_router(video_router)

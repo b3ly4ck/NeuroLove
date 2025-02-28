@@ -7,9 +7,10 @@ import os
 from moviepy.video.VideoClip import ImageClip
 from moviepy.audio.io.AudioFileClip import AudioFileClip
 import tempfile
-from sqlalchemy.orm import Session
-from models import DBMessage
+from db.users_db import SessionLocal, Message as DBMessage
+import logging
 
+logger = logging.getLogger(__name__)
 router = Router()
 
 class UserForm(StatesGroup):
@@ -81,8 +82,40 @@ async def gender_handler(message: types.Message, state: FSMContext):
         await message.answer(f"Got it! Finally, what is your name?")
         await state.set_state(UserForm.name)
     else:
-        # Show the keyboard again if input is invalid
-        await message.answer("Please select your gender:", reply_markup=gender_keyboard)
+        # Отправляем сообщение об ошибке без клавиатуры
+        error_message = await message.answer(
+            "Пожалуйста, выберите пол, используя кнопки на клавиатуре."
+        )
+        
+        # Сохраняем сообщение об ошибке в БД
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=error_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
+        
+        # Удаляем сообщение пользователя
+        try:
+            await message.delete()
+            logger.info(f"Удалено текстовое сообщение пользователя: {message.message_id}")
+        except Exception as e:
+            logger.error(f"Ошибка при удалении текстового сообщения: {e}")
+        
+        # Ждем 2 секунды и удаляем сообщение об ошибке
+        await asyncio.sleep(2)
+        try:
+            await error_message.delete()
+            # Удаляем запись из БД
+            with SessionLocal() as session:
+                session.query(DBMessage).filter(
+                    DBMessage.user_id == message.chat.id,
+                    DBMessage.message_id == error_message.message_id
+                ).delete()
+                session.commit()
+        except Exception as e:
+            logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
 
 # Обработчик голосовых сообщений в состоянии выбора гендера
 @router.message(UserForm.gender, F.voice)
@@ -315,7 +348,7 @@ async def create_circle_video(photo_path: str, audio_path: str, output_path: str
 async def voice_in_adult_handler(message: types.Message, state: FSMContext):
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
-        "Пожалуйста, выберите вариант, используя кнопки на клавиатуре (не голосовое сообщение)."
+        "Пожалуйста, используйте кнопки ниже для подтверждения вашего возраста (не голосовое сообщение)."
     )
     
     # Сохраняем сообщение об ошибке в БД
@@ -353,7 +386,7 @@ async def voice_in_adult_handler(message: types.Message, state: FSMContext):
 async def video_note_in_adult_handler(message: types.Message, state: FSMContext):
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
-        "Пожалуйста, выберите вариант, используя кнопки на клавиатуре (не видеосообщение)."
+        "Пожалуйста, используйте кнопки ниже для подтверждения вашего возраста (не видеосообщение)."
     )
     
     # Сохраняем сообщение об ошибке в БД
@@ -391,7 +424,7 @@ async def video_note_in_adult_handler(message: types.Message, state: FSMContext)
 async def photo_in_adult_handler(message: types.Message, state: FSMContext):
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
-        "Пожалуйста, выберите вариант, используя кнопки на клавиатуре (не фото)."
+        "Пожалуйста, используйте кнопки ниже для подтверждения вашего возраста (не фото)."
     )
     
     # Сохраняем сообщение об ошибке в БД
@@ -424,12 +457,50 @@ async def photo_in_adult_handler(message: types.Message, state: FSMContext):
     except Exception as e:
         logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
 
+# Обработчик текстовых сообщений в состоянии выбора совершеннолетия
+@router.message(UserForm.is_adult, F.text)
+async def text_in_adult_handler(message: types.Message, state: FSMContext):
+    # Отправляем сообщение об ошибке
+    error_message = await message.answer(
+        "Пожалуйста, используйте кнопки ниже для подтверждения вашего возраста."
+    )
+    
+    # Сохраняем сообщение об ошибке в БД
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=error_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Удаляем сообщение пользователя
+    try:
+        await message.delete()
+        logger.info(f"Удалено текстовое сообщение пользователя: {message.message_id}")
+    except Exception as e:
+        logger.error(f"Ошибка при удалении текстового сообщения: {e}")
+    
+    # Ждем 2 секунды и удаляем сообщение об ошибке
+    await asyncio.sleep(2)
+    try:
+        await error_message.delete()
+        # Удаляем запись из БД
+        with SessionLocal() as session:
+            session.query(DBMessage).filter(
+                DBMessage.user_id == message.chat.id,
+                DBMessage.message_id == error_message.message_id
+            ).delete()
+            session.commit()
+    except Exception as e:
+        logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
+
 # Обработчик любых других сообщений в состоянии выбора совершеннолетия
 @router.message(UserForm.is_adult)
 async def other_message_in_adult_handler(message: types.Message, state: FSMContext):
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
-        "Пожалуйста, выберите вариант, используя кнопки на клавиатуре."
+        "Пожалуйста, используйте кнопки ниже для подтверждения вашего возраста."
     )
     
     # Сохраняем сообщение об ошибке в БД
