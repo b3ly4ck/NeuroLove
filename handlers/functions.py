@@ -258,20 +258,12 @@ async def show_completion(message: types.Message, state: FSMContext, file_type: 
     # Get all collected data
     data = await state.get_data()
     
-    # Prepare confirmation message
-    confirmation_message = (
-        "Thank you! Here's your complete profile:\n\n"
-        f"👤 Name: {data.get('name')}\n"
-        f"🎂 Age: {data.get('age')}\n"
-        f"🚻 Gender: {data.get('gender')}\n\n"
-        
-        "Your profile is now complete! 🎉"
-    )
-    
+    # Отправляем только видеосообщение без текстовой информации
     if file_type == 'voice':
-        await message.answer(confirmation_message)
+        # Для голосовых сообщений нужно создать видео
+        pass
     else:
-        await message.answer(confirmation_message)
+        # Для видеозаметок просто отправляем их
         await message.answer_video_note(file_id)
     
     # Clear the state

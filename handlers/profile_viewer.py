@@ -118,33 +118,22 @@ async def view_profiles_callback(callback: types.CallbackQuery, state: FSMContex
                     callback.message.chat.id,
                     video_message_id
                 )
-                logger.info(f"Успешно удалено видеосообщение бота с ID: {video_message_id}")
+                logger.info(f"Удалено видеосообщение бота: {video_message_id}")
+                
+                # Удаляем запись из БД
+                with SessionLocal() as session:
+                    session.query(DBMessage).filter(
+                        DBMessage.user_id == callback.message.chat.id,
+                        DBMessage.message_id == video_message_id
+                    ).delete()
+                    session.commit()
+                    logger.info(f"Удалена запись о видеосообщении из БД: {video_message_id}")
             except Exception as e:
-                logger.error(f"Ошибка при удалении видеосообщения бота {video_message_id}: {e}")
-            
-            # Удаляем ID видеосообщения из состояния
-            await state.update_data(video_message_id=None)
-        
-        # Если есть ID оригинального видеосообщения пользователя, удаляем его тоже
-        if 'user_video_message_id' in data:
-            user_video_id = data['user_video_message_id']
-            logger.info(f"Найден ID оригинального видеосообщения пользователя: {user_video_id}")
-            
-            try:
-                await callback.bot.delete_message(
-                    callback.message.chat.id,
-                    user_video_id
-                )
-                logger.info(f"Успешно удалено оригинальное видеосообщение пользователя с ID: {user_video_id}")
-            except Exception as e:
-                logger.error(f"Ошибка при удалении оригинального видеосообщения пользователя {user_video_id}: {e}")
-            
-            # Удаляем ID из состояния
-            await state.update_data(user_video_message_id=None)
+                logger.error(f"Ошибка при удалении видеосообщения бота: {e}")
     except Exception as e:
-        logger.error(f"Ошибка при удалении сообщения: {e}")
+        logger.error(f"Ошибка при удалении сообщения с кнопками: {e}")
     
-    # Получаем подходящие профили
+    # Получаем профили для просмотра
     profiles = await get_matching_profiles(callback.from_user.id)
     
     if not profiles:
@@ -176,23 +165,7 @@ async def view_profiles_callback(callback: types.CallbackQuery, state: FSMContex
         # Отмечаем профиль как просмотренный
         await mark_profile_as_viewed(callback.from_user.id, profile.user_id)
         
-        # Отправляем новое сообщение с информацией о профиле
-        profile_message = await callback.bot.send_message(
-            callback.message.chat.id,
-            f"Name: {profile.name}\nAge: {profile.age}\nGender: {profile.gender}",
-            reply_markup=main_menu_keyboard
-        )
-        
-        # Сохраняем сообщение бота
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=callback.message.chat.id,
-                message_id=profile_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
-        
-        # Отправляем видео-кружок
+        # Отправляем только видеосообщение без текстовой информации о профиле
         if profile.video_file_id:
             video_message = await callback.bot.send_video_note(
                 callback.message.chat.id,
@@ -207,8 +180,11 @@ async def view_profiles_callback(callback: types.CallbackQuery, state: FSMContex
                 )
                 session.add(bot_message)
                 session.commit()
+            
+            # Сохраняем ID видеосообщения в состоянии
+            await state.update_data(video_message_id=video_message.message_id)
         
-        # Создаем клавиатуру для действий с профилем (inline кнопки)
+        # Создаем клавиатуру для действий с профилем
         profile_actions_keyboard = types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
@@ -219,14 +195,14 @@ async def view_profiles_callback(callback: types.CallbackQuery, state: FSMContex
             ]
         )
         
-        # Отправляем сообщение с действиями
+        # Отправляем сообщение с кнопками действий
         action_message = await callback.bot.send_message(
             callback.message.chat.id,
-            "What do you think about this profile?",
+            "What do you think?",
             reply_markup=profile_actions_keyboard
         )
         
-        # Сохраняем сообщение с действиями
+        # Сохраняем сообщение с кнопками
         with SessionLocal() as session:
             bot_message = DBMessage(
                 user_id=callback.message.chat.id,
@@ -234,12 +210,6 @@ async def view_profiles_callback(callback: types.CallbackQuery, state: FSMContex
             )
             session.add(bot_message)
             session.commit()
-        
-        # Устанавливаем состояние просмотра профилей
-        await state.set_state(UserForm.viewing_profiles)
-    
-    # Отвечаем на callback
-    await callback.answer()
 
 @router.callback_query(F.data.in_(["like_profile", "skip_profile"]))
 async def profile_action_callback(callback: types.CallbackQuery, state: FSMContext):
@@ -308,22 +278,7 @@ async def profile_action_callback(callback: types.CallbackQuery, state: FSMConte
         # Отмечаем профиль как просмотренный
         await mark_profile_as_viewed(callback.from_user.id, profile.user_id)
         
-        # Отправляем новое сообщение с информацией о профиле
-        profile_message = await callback.bot.send_message(
-            callback.message.chat.id,
-            f"Name: {profile.name}\nAge: {profile.age}\nGender: {profile.gender}"
-        )
-        
-        # Сохраняем сообщение бота
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=callback.message.chat.id,
-                message_id=profile_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
-        
-        # Отправляем видео-кружок
+        # Отправляем только видеосообщение без текстовой информации о профиле
         if profile.video_file_id:
             video_message = await callback.bot.send_video_note(
                 callback.message.chat.id,
@@ -338,6 +293,9 @@ async def profile_action_callback(callback: types.CallbackQuery, state: FSMConte
                 )
                 session.add(bot_message)
                 session.commit()
+            
+            # Сохраняем ID видеосообщения в состоянии
+            await state.update_data(video_message_id=video_message.message_id)
         
         # Создаем клавиатуру для действий с профилем
         profile_actions_keyboard = types.InlineKeyboardMarkup(
@@ -350,14 +308,14 @@ async def profile_action_callback(callback: types.CallbackQuery, state: FSMConte
             ]
         )
         
-        # Отправляем сообщение с действиями
+        # Отправляем сообщение с кнопками действий
         action_message = await callback.bot.send_message(
             callback.message.chat.id,
-            "What do you think about this profile?",
+            "What do you think?",
             reply_markup=profile_actions_keyboard
         )
         
-        # Сохраняем сообщение с действиями
+        # Сохраняем сообщение с кнопками
         with SessionLocal() as session:
             bot_message = DBMessage(
                 user_id=callback.message.chat.id,
@@ -479,22 +437,7 @@ async def view_profiles_handler(message: types.Message, state: FSMContext):
         # Создаем клавиатуру для скрытия кнопок (пустая клавиатура)
         remove_keyboard = types.ReplyKeyboardRemove()
         
-        # Отправляем новое сообщение с информацией о профиле (скрываем клавиатуру)
-        profile_message = await message.answer(
-            f"Name: {profile.name}\nAge: {profile.age}\nGender: {profile.gender}",
-            reply_markup=remove_keyboard  # Скрываем клавиатуру
-        )
-        
-        # Сохраняем сообщение бота
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=profile_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
-        
-        # Отправляем видео-кружок
+        # Отправляем только видеосообщение без текстовой информации о профиле
         if profile.video_file_id:
             video_message = await message.answer_video_note(
                 profile.video_file_id
@@ -520,13 +463,13 @@ async def view_profiles_handler(message: types.Message, state: FSMContext):
             ]
         )
         
-        # Отправляем сообщение с действиями
+        # Отправляем сообщение с кнопками действий
         action_message = await message.answer(
-            "What do you think about this profile?",
+            "What do you think?",
             reply_markup=profile_actions_keyboard
         )
         
-        # Сохраняем сообщение с действиями
+        # Сохраняем сообщение с кнопками
         with SessionLocal() as session:
             bot_message = DBMessage(
                 user_id=message.chat.id,
@@ -772,12 +715,18 @@ async def view_own_profile_callback(callback: types.CallbackQuery, state: FSMCon
                     callback.message.chat.id,
                     video_message_id
                 )
-                logger.info(f"Успешно удалено видеосообщение бота с ID: {video_message_id}")
+                logger.info(f"Удалено видеосообщение бота: {video_message_id}")
+                
+                # Удаляем запись из БД
+                with SessionLocal() as session:
+                    session.query(DBMessage).filter(
+                        DBMessage.user_id == callback.message.chat.id,
+                        DBMessage.message_id == video_message_id
+                    ).delete()
+                    session.commit()
+                    logger.info(f"Удалена запись о видеосообщении из БД: {video_message_id}")
             except Exception as e:
-                logger.error(f"Ошибка при удалении видеосообщения бота {video_message_id}: {e}")
-            
-            # Удаляем ID видеосообщения из состояния
-            await state.update_data(video_message_id=None)
+                logger.error(f"Ошибка при удалении видеосообщения бота: {e}")
         
         # Если есть ID оригинального видеосообщения пользователя, удаляем его тоже
         if 'user_video_message_id' in data:
