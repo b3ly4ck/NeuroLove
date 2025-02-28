@@ -248,63 +248,11 @@ async def name_handler(message: types.Message, state: FSMContext):
     await message.answer(f"Thank you, {name}! Now let's record a short voice message or a video of yourself.")
     await state.set_state(UserForm.media)
 
-
- # Media prompt handler
-@router.message(UserForm.media)
-async def media_handler(message: types.Message, state: FSMContext):
-    if message.voice:
-        # Save voice message and ask for photo
-        file_id = message.voice.file_id
-        await state.update_data(voice_file_id=file_id)
-        await message.answer("Great! Now please send me a photo to create your profile video.")
-        await state.set_state(UserForm.photo)
-    elif message.video_note:
-        # Handle direct video note
-        file_id = message.video_note.file_id
-        await state.update_data(media_type="video_note", media_file_id=file_id)
-        await show_completion(message, state, "video_note", file_id)
-    else:
-        await message.answer("Please send either:\n1. A voice message (we'll ask for a photo to create a video)\n2. A circle video")
-
-
-@router.message(UserForm.photo)
+@router.message(UserForm.photo, F.photo)
 async def photo_handler(message: types.Message, state: FSMContext):
-    if not message.photo:
-        await message.answer("Please send a photo.")
-        return
-    
-    # Get photo and voice data
-    photo = message.photo[-1]
-    data = await state.get_data()
-    voice_file_id = data.get('voice_file_id')
-    
-    # Create temporary files
-    with tempfile.TemporaryDirectory() as temp_dir:
-        # Download files
-        bot = message.bot
-        voice_path = os.path.join(temp_dir, "voice.ogg")
-        photo_path = os.path.join(temp_dir, "photo.jpg")
-        output_path = os.path.join(temp_dir, "output.mp4")
-        
-        # Download voice message
-        voice_file = await bot.get_file(voice_file_id)
-        await bot.download_file(voice_file.file_path, destination=voice_path)
-        
-        # Download photo
-        photo_file = await bot.get_file(photo.file_id)
-        await bot.download_file(photo_file.file_path, destination=photo_path)
-        
-        # Create video
-        await create_circle_video(photo_path, voice_path, output_path)
-        
-        # Send the final video as a video note
-        await message.answer_video_note(types.InputFile(output_path))
-        
-        # Save the video file ID
-        await state.update_data(media_type="video_note", media_file_id=output_path)
-        
-        # Show completion
-        await show_completion(message, state, "video_note", output_path)
+    # Этот обработчик больше не используется, так как мы добавили более специфичный обработчик в default.py
+    # Оставляем его здесь для совместимости, но он не будет вызываться
+    pass
 
 async def show_completion(message: types.Message, state: FSMContext, file_type: str, file_id: str):
     # Get all collected data
@@ -342,6 +290,234 @@ async def create_circle_video(photo_path: str, audio_path: str, output_path: str
     
     # Save the final video
     final_clip.write_videofile(output_path, fps=24, codec='libx264')
+
+# Обработчик текстовых сообщений в состоянии ожидания медиа
+@router.message(UserForm.media, F.text)
+async def text_in_media_handler(message: types.Message, state: FSMContext):
+    # Отправляем сообщение об ошибке
+    error_message = await message.answer(
+        "Please send either a voice message or a circle video (not text)."
+    )
+    
+    # Сохраняем сообщение об ошибке в БД
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=error_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Удаляем сообщение пользователя
+    try:
+        await message.delete()
+        logger.info(f"Удалено текстовое сообщение пользователя: {message.message_id}")
+    except Exception as e:
+        logger.error(f"Ошибка при удалении текстового сообщения: {e}")
+    
+    # Ждем 2 секунды и удаляем сообщение об ошибке
+    await asyncio.sleep(2)
+    try:
+        await error_message.delete()
+        # Удаляем запись из БД
+        with SessionLocal() as session:
+            session.query(DBMessage).filter(
+                DBMessage.user_id == message.chat.id,
+                DBMessage.message_id == error_message.message_id
+            ).delete()
+            session.commit()
+    except Exception as e:
+        logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
+
+# Обработчик фото в состоянии ожидания медиа
+@router.message(UserForm.media, F.photo)
+async def photo_in_media_handler(message: types.Message, state: FSMContext):
+    # Отправляем сообщение об ошибке
+    error_message = await message.answer(
+        "Please send either a voice message or a circle video (not a photo)."
+    )
+    
+    # Сохраняем сообщение об ошибке в БД
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=error_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Удаляем фото пользователя
+    try:
+        await message.delete()
+        logger.info(f"Удалено фото пользователя: {message.message_id}")
+    except Exception as e:
+        logger.error(f"Ошибка при удалении фото: {e}")
+    
+    # Ждем 2 секунды и удаляем сообщение об ошибке
+    await asyncio.sleep(2)
+    try:
+        await error_message.delete()
+        # Удаляем запись из БД
+        with SessionLocal() as session:
+            session.query(DBMessage).filter(
+                DBMessage.user_id == message.chat.id,
+                DBMessage.message_id == error_message.message_id
+            ).delete()
+            session.commit()
+    except Exception as e:
+        logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
+
+# Обработчик документов в состоянии ожидания медиа
+@router.message(UserForm.media, F.document)
+async def document_in_media_handler(message: types.Message, state: FSMContext):
+    # Отправляем сообщение об ошибке
+    error_message = await message.answer(
+        "Please send either a voice message or a circle video (not a document)."
+    )
+    
+    # Сохраняем сообщение об ошибке в БД
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=error_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Удаляем документ пользователя
+    try:
+        await message.delete()
+        logger.info(f"Удален документ пользователя: {message.message_id}")
+    except Exception as e:
+        logger.error(f"Ошибка при удалении документа: {e}")
+    
+    # Ждем 2 секунды и удаляем сообщение об ошибке
+    await asyncio.sleep(2)
+    try:
+        await error_message.delete()
+        # Удаляем запись из БД
+        with SessionLocal() as session:
+            session.query(DBMessage).filter(
+                DBMessage.user_id == message.chat.id,
+                DBMessage.message_id == error_message.message_id
+            ).delete()
+            session.commit()
+    except Exception as e:
+        logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
+
+# Обработчик стикеров в состоянии ожидания медиа
+@router.message(UserForm.media, F.sticker)
+async def sticker_in_media_handler(message: types.Message, state: FSMContext):
+    # Отправляем сообщение об ошибке
+    error_message = await message.answer(
+        "Please send either a voice message or a circle video (not a sticker)."
+    )
+    
+    # Сохраняем сообщение об ошибке в БД
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=error_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Удаляем стикер пользователя
+    try:
+        await message.delete()
+        logger.info(f"Удален стикер пользователя: {message.message_id}")
+    except Exception as e:
+        logger.error(f"Ошибка при удалении стикера: {e}")
+    
+    # Ждем 2 секунды и удаляем сообщение об ошибке
+    await asyncio.sleep(2)
+    try:
+        await error_message.delete()
+        # Удаляем запись из БД
+        with SessionLocal() as session:
+            session.query(DBMessage).filter(
+                DBMessage.user_id == message.chat.id,
+                DBMessage.message_id == error_message.message_id
+            ).delete()
+            session.commit()
+    except Exception as e:
+        logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
+
+# Обработчик анимаций в состоянии ожидания медиа
+@router.message(UserForm.media, F.animation)
+async def animation_in_media_handler(message: types.Message, state: FSMContext):
+    # Отправляем сообщение об ошибке
+    error_message = await message.answer(
+        "Please send either a voice message or a circle video (not an animation)."
+    )
+    
+    # Сохраняем сообщение об ошибке в БД
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=error_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Удаляем анимацию пользователя
+    try:
+        await message.delete()
+        logger.info(f"Удалена анимация пользователя: {message.message_id}")
+    except Exception as e:
+        logger.error(f"Ошибка при удалении анимации: {e}")
+    
+    # Ждем 2 секунды и удаляем сообщение об ошибке
+    await asyncio.sleep(2)
+    try:
+        await error_message.delete()
+        # Удаляем запись из БД
+        with SessionLocal() as session:
+            session.query(DBMessage).filter(
+                DBMessage.user_id == message.chat.id,
+                DBMessage.message_id == error_message.message_id
+            ).delete()
+            session.commit()
+    except Exception as e:
+        logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
+
+# Обработчик видео (не видеозаметок) в состоянии ожидания медиа
+@router.message(UserForm.media, F.video)
+async def video_in_media_handler(message: types.Message, state: FSMContext):
+    # Отправляем сообщение об ошибке
+    error_message = await message.answer(
+        "Please send either a voice message or a circle video (not a regular video)."
+    )
+    
+    # Сохраняем сообщение об ошибке в БД
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=error_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Удаляем видео пользователя
+    try:
+        await message.delete()
+        logger.info(f"Удалено видео пользователя: {message.message_id}")
+    except Exception as e:
+        logger.error(f"Ошибка при удалении видео: {e}")
+    
+    # Ждем 2 секунды и удаляем сообщение об ошибке
+    await asyncio.sleep(2)
+    try:
+        await error_message.delete()
+        # Удаляем запись из БД
+        with SessionLocal() as session:
+            session.query(DBMessage).filter(
+                DBMessage.user_id == message.chat.id,
+                DBMessage.message_id == error_message.message_id
+            ).delete()
+            session.commit()
+    except Exception as e:
+        logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
 
 # Обработчик голосовых сообщений в состоянии выбора совершеннолетия
 @router.message(UserForm.is_adult, F.voice)
@@ -501,6 +677,272 @@ async def other_message_in_adult_handler(message: types.Message, state: FSMConte
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
         "Пожалуйста, используйте кнопки ниже для подтверждения вашего возраста."
+    )
+    
+    # Сохраняем сообщение об ошибке в БД
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=error_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Удаляем сообщение пользователя
+    try:
+        await message.delete()
+        logger.info(f"Удалено сообщение пользователя: {message.message_id}")
+    except Exception as e:
+        logger.error(f"Ошибка при удалении сообщения: {e}")
+    
+    # Ждем 2 секунды и удаляем сообщение об ошибке
+    await asyncio.sleep(2)
+    try:
+        await error_message.delete()
+        # Удаляем запись из БД
+        with SessionLocal() as session:
+            session.query(DBMessage).filter(
+                DBMessage.user_id == message.chat.id,
+                DBMessage.message_id == error_message.message_id
+            ).delete()
+            session.commit()
+    except Exception as e:
+        logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
+
+# Обработчик текстовых сообщений в состоянии ожидания фото
+@router.message(UserForm.photo, F.text)
+async def text_in_photo_handler(message: types.Message, state: FSMContext):
+    # Отправляем сообщение об ошибке
+    error_message = await message.answer(
+        "Please send a photo (not text)."
+    )
+    
+    # Сохраняем сообщение об ошибке в БД
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=error_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Удаляем сообщение пользователя
+    try:
+        await message.delete()
+        logger.info(f"Удалено текстовое сообщение пользователя: {message.message_id}")
+    except Exception as e:
+        logger.error(f"Ошибка при удалении текстового сообщения: {e}")
+    
+    # Ждем 2 секунды и удаляем сообщение об ошибке
+    await asyncio.sleep(2)
+    try:
+        await error_message.delete()
+        # Удаляем запись из БД
+        with SessionLocal() as session:
+            session.query(DBMessage).filter(
+                DBMessage.user_id == message.chat.id,
+                DBMessage.message_id == error_message.message_id
+            ).delete()
+            session.commit()
+    except Exception as e:
+        logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
+
+# Обработчик голосовых сообщений в состоянии ожидания фото
+@router.message(UserForm.photo, F.voice)
+async def voice_in_photo_handler(message: types.Message, state: FSMContext):
+    # Отправляем сообщение об ошибке
+    error_message = await message.answer(
+        "Please send a photo (not a voice message)."
+    )
+    
+    # Сохраняем сообщение об ошибке в БД
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=error_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Удаляем голосовое сообщение пользователя
+    try:
+        await message.delete()
+        logger.info(f"Удалено голосовое сообщение пользователя: {message.message_id}")
+    except Exception as e:
+        logger.error(f"Ошибка при удалении голосового сообщения: {e}")
+    
+    # Ждем 2 секунды и удаляем сообщение об ошибке
+    await asyncio.sleep(2)
+    try:
+        await error_message.delete()
+        # Удаляем запись из БД
+        with SessionLocal() as session:
+            session.query(DBMessage).filter(
+                DBMessage.user_id == message.chat.id,
+                DBMessage.message_id == error_message.message_id
+            ).delete()
+            session.commit()
+    except Exception as e:
+        logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
+
+# Обработчик видеозаметок в состоянии ожидания фото
+@router.message(UserForm.photo, F.video_note)
+async def video_note_in_photo_handler(message: types.Message, state: FSMContext):
+    # Отправляем сообщение об ошибке
+    error_message = await message.answer(
+        "Please send a photo (not a video note)."
+    )
+    
+    # Сохраняем сообщение об ошибке в БД
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=error_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Удаляем видеозаметку пользователя
+    try:
+        await message.delete()
+        logger.info(f"Удалена видеозаметка пользователя: {message.message_id}")
+    except Exception as e:
+        logger.error(f"Ошибка при удалении видеозаметки: {e}")
+    
+    # Ждем 2 секунды и удаляем сообщение об ошибке
+    await asyncio.sleep(2)
+    try:
+        await error_message.delete()
+        # Удаляем запись из БД
+        with SessionLocal() as session:
+            session.query(DBMessage).filter(
+                DBMessage.user_id == message.chat.id,
+                DBMessage.message_id == error_message.message_id
+            ).delete()
+            session.commit()
+    except Exception as e:
+        logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
+
+# Обработчик документов в состоянии ожидания фото
+@router.message(UserForm.photo, F.document)
+async def document_in_photo_handler(message: types.Message, state: FSMContext):
+    # Отправляем сообщение об ошибке
+    error_message = await message.answer(
+        "Please send a photo (not a document)."
+    )
+    
+    # Сохраняем сообщение об ошибке в БД
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=error_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Удаляем документ пользователя
+    try:
+        await message.delete()
+        logger.info(f"Удален документ пользователя: {message.message_id}")
+    except Exception as e:
+        logger.error(f"Ошибка при удалении документа: {e}")
+    
+    # Ждем 2 секунды и удаляем сообщение об ошибке
+    await asyncio.sleep(2)
+    try:
+        await error_message.delete()
+        # Удаляем запись из БД
+        with SessionLocal() as session:
+            session.query(DBMessage).filter(
+                DBMessage.user_id == message.chat.id,
+                DBMessage.message_id == error_message.message_id
+            ).delete()
+            session.commit()
+    except Exception as e:
+        logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
+
+# Обработчик стикеров в состоянии ожидания фото
+@router.message(UserForm.photo, F.sticker)
+async def sticker_in_photo_handler(message: types.Message, state: FSMContext):
+    # Отправляем сообщение об ошибке
+    error_message = await message.answer(
+        "Please send a photo (not a sticker)."
+    )
+    
+    # Сохраняем сообщение об ошибке в БД
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=error_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Удаляем стикер пользователя
+    try:
+        await message.delete()
+        logger.info(f"Удален стикер пользователя: {message.message_id}")
+    except Exception as e:
+        logger.error(f"Ошибка при удалении стикера: {e}")
+    
+    # Ждем 2 секунды и удаляем сообщение об ошибке
+    await asyncio.sleep(2)
+    try:
+        await error_message.delete()
+        # Удаляем запись из БД
+        with SessionLocal() as session:
+            session.query(DBMessage).filter(
+                DBMessage.user_id == message.chat.id,
+                DBMessage.message_id == error_message.message_id
+            ).delete()
+            session.commit()
+    except Exception as e:
+        logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
+
+# Обработчик видео в состоянии ожидания фото
+@router.message(UserForm.photo, F.video)
+async def video_in_photo_handler(message: types.Message, state: FSMContext):
+    # Отправляем сообщение об ошибке
+    error_message = await message.answer(
+        "Please send a photo (not a video)."
+    )
+    
+    # Сохраняем сообщение об ошибке в БД
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=error_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Удаляем видео пользователя
+    try:
+        await message.delete()
+        logger.info(f"Удалено видео пользователя: {message.message_id}")
+    except Exception as e:
+        logger.error(f"Ошибка при удалении видео: {e}")
+    
+    # Ждем 2 секунды и удаляем сообщение об ошибке
+    await asyncio.sleep(2)
+    try:
+        await error_message.delete()
+        # Удаляем запись из БД
+        with SessionLocal() as session:
+            session.query(DBMessage).filter(
+                DBMessage.user_id == message.chat.id,
+                DBMessage.message_id == error_message.message_id
+            ).delete()
+            session.commit()
+    except Exception as e:
+        logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
+
+# Общий обработчик для всех остальных типов сообщений в состоянии ожидания фото
+@router.message(UserForm.photo)
+async def any_message_in_photo_handler(message: types.Message, state: FSMContext):
+    # Отправляем сообщение об ошибке
+    error_message = await message.answer(
+        "Please send a photo."
     )
     
     # Сохраняем сообщение об ошибке в БД
