@@ -33,6 +33,29 @@ async def check_registration(message: types.Message, state: FSMContext):
     except Exception as e:
         logger.error(f"Ошибка при удалении сообщения с командой /start: {e}")
     
+    # Проверяем наличие username
+    if not message.from_user.username:
+        # Если username отсутствует, отправляем сообщение с инструкцией
+        sent_message = await message.answer(
+            "⚠️ To use this bot, you need to set a username in your Telegram settings.\n\n"
+            "1. Go to Settings → Edit Profile\n"
+            "2. Set a username\n"
+            "3. Return to this chat and type /start again\n\n"
+            "A username is required for other users to be able to contact you."
+        )
+        
+        # Сохраняем сообщение бота
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=sent_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
+        
+        # Не продолжаем регистрацию
+        return
+    
     # Проверяем, существует ли пользователь
     is_registered = await check_user_exists(message.from_user.id)
     
