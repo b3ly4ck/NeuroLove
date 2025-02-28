@@ -63,7 +63,7 @@ async def handle_voice(message: types.Message, state: FSMContext = None):
             
             # Отправляем сообщение пользователю
             error_message = await message.answer(
-                "Ваше голосовое сообщение слишком длинное. Пожалуйста, запишите сообщение длительностью не более 59 секунд."
+                "Your voice message is too long. Please record a message that is no longer than 59 seconds."
             )
             
             # Сохраняем сообщение об ошибке в БД
@@ -138,5 +138,5 @@ async def handle_voice(message: types.Message, state: FSMContext = None):
         
     except Exception as e:
         logger.error(f"Ошибка при обработке голосового сообщения: {e}")
-        await message.answer("Произошла ошибка при обработке голосового сообщения.")
+        await message.answer("An error occurred while processing your voice message.")
         return False 

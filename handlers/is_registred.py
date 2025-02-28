@@ -62,7 +62,7 @@ async def check_registration(message: types.Message, state: FSMContext):
     # Если пользователь существует, показываем приветствие
     if is_registered:
         sent_message = await message.answer(
-            "С возвращением! Вы уже зарегистрированы.",
+            "Welcome back! You are already registered.",
             reply_markup=main_menu_keyboard  # Используем клавиатуру с обычными кнопками
         )
         # Сохраняем ответ бота

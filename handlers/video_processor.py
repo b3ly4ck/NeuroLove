@@ -99,7 +99,7 @@ async def create_video(message: types.Message):
         output_filename = f"video_{user_id}.mp4"
         output_path = os.path.join(OUTPUT_DIR, output_filename)
         
-        processing_message = await message.answer("Начинаю создание видео...")
+        processing_message = await message.answer("Creating video...")
         
         # Создаем видео
         success = await process_video(image_path, voice_path, output_path)
@@ -137,7 +137,7 @@ async def create_video(message: types.Message):
             except Exception as e:
                 logger.error(f"Ошибка при удалении файлов пользователя {user_id}: {e}")
         else:
-            sent_message = await message.answer("Произошла ошибка при создании видео.")
+            sent_message = await message.answer("An error occurred while creating the video.")
             # Сохраняем сообщение об ошибке
             with SessionLocal() as session:
                 bot_message = DBMessage(
@@ -149,7 +149,7 @@ async def create_video(message: types.Message):
             
     except Exception as e:
         logger.error(f"Ошибка при обработке запроса на создание видео: {e}")
-        sent_message = await message.answer("Произошла ошибка при создании видео.")
+        sent_message = await message.answer("An error occurred while creating the video.")
         # Сохраняем сообщение об ошибке
         with SessionLocal() as session:
             bot_message = DBMessage(
@@ -182,7 +182,7 @@ async def handle_video_note(message: types.Message, state: FSMContext = None):
         
         # Отправляем сообщение пользователю, что видеосообщения обрабатываются только в контексте регистрации
         sent_message = await message.answer(
-            "Видеосообщения обрабатываются только в процессе регистрации или редактирования профиля."
+            "Video messages are only processed during registration or profile editing."
         )
         
         # Сохраняем сообщение бота в БД

@@ -84,7 +84,7 @@ async def gender_handler(message: types.Message, state: FSMContext):
     else:
         # Отправляем сообщение об ошибке без клавиатуры
         error_message = await message.answer(
-            "Пожалуйста, выберите пол, используя кнопки на клавиатуре."
+            "Please select your gender using the keyboard buttons."
         )
         
         # Сохраняем сообщение об ошибке в БД
@@ -122,7 +122,7 @@ async def gender_handler(message: types.Message, state: FSMContext):
 async def voice_in_gender_handler(message: types.Message, state: FSMContext):
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
-        "Пожалуйста, выберите пол, используя кнопки на клавиатуре (не голосовое сообщение)."
+        "Please select your gender using the keyboard buttons (not a voice message)."
     )
     
     # Сохраняем сообщение об ошибке в БД
@@ -160,7 +160,7 @@ async def voice_in_gender_handler(message: types.Message, state: FSMContext):
 async def video_note_in_gender_handler(message: types.Message, state: FSMContext):
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
-        "Пожалуйста, выберите пол, используя кнопки на клавиатуре (не видеосообщение)."
+        "Please select your gender using the keyboard buttons (not a video message)."
     )
     
     # Сохраняем сообщение об ошибке в БД
@@ -198,7 +198,7 @@ async def video_note_in_gender_handler(message: types.Message, state: FSMContext
 async def any_message_in_gender_handler(message: types.Message, state: FSMContext):
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
-        "Пожалуйста, выберите пол, используя кнопки на клавиатуре."
+        "Please select your gender using the keyboard buttons."
     )
     
     # Сохраняем сообщение об ошибке в БД
@@ -516,7 +516,7 @@ async def video_in_media_handler(message: types.Message, state: FSMContext):
 async def voice_in_adult_handler(message: types.Message, state: FSMContext):
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
-        "Пожалуйста, используйте кнопки ниже для подтверждения вашего возраста (не голосовое сообщение)."
+        "Please use the buttons below to confirm your age (not a voice message)."
     )
     
     # Сохраняем сообщение об ошибке в БД
@@ -554,7 +554,7 @@ async def voice_in_adult_handler(message: types.Message, state: FSMContext):
 async def video_note_in_adult_handler(message: types.Message, state: FSMContext):
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
-        "Пожалуйста, используйте кнопки ниже для подтверждения вашего возраста (не видеосообщение)."
+        "Please use the buttons below to confirm your age (not a video message)."
     )
     
     # Сохраняем сообщение об ошибке в БД
@@ -592,7 +592,7 @@ async def video_note_in_adult_handler(message: types.Message, state: FSMContext)
 async def photo_in_adult_handler(message: types.Message, state: FSMContext):
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
-        "Пожалуйста, используйте кнопки ниже для подтверждения вашего возраста (не фото)."
+        "Please use the buttons below to confirm your age (not a photo)."
     )
     
     # Сохраняем сообщение об ошибке в БД
@@ -630,7 +630,7 @@ async def photo_in_adult_handler(message: types.Message, state: FSMContext):
 async def text_in_adult_handler(message: types.Message, state: FSMContext):
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
-        "Пожалуйста, используйте кнопки ниже для подтверждения вашего возраста."
+        "Please use the buttons below to confirm your age."
     )
     
     # Сохраняем сообщение об ошибке в БД
@@ -668,7 +668,7 @@ async def text_in_adult_handler(message: types.Message, state: FSMContext):
 async def other_message_in_adult_handler(message: types.Message, state: FSMContext):
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
-        "Пожалуйста, используйте кнопки ниже для подтверждения вашего возраста."
+        "Please use the buttons below to confirm your age."
     )
     
     # Сохраняем сообщение об ошибке в БД

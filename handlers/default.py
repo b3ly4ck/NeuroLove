@@ -194,7 +194,7 @@ async def name_handler(message: types.Message, state: FSMContext):
     if len(name) < 2 or re.search(r'\d', name):
         await send_error_message(
             message, 
-            "Пожалуйста, введите корректное имя (минимум 2 символа, без цифр)"
+            "Please enter a valid name (minimum 2 characters, no digits)"
         )
         return 
     
@@ -229,22 +229,22 @@ async def name_handler(message: types.Message, state: FSMContext):
 # Обработчик голосовых сообщений в состоянии ввода имени
 @router.message(UserForm.name, F.voice)
 async def voice_in_name_handler(message: types.Message, state: FSMContext):
-    await send_error_message(message, "Пожалуйста, введите ваше имя текстом (не голосовое сообщение)")
+    await send_error_message(message, "Please enter your name textually (not voice message)")
 
 # Обработчик видеосообщений в состоянии ввода имени
 @router.message(UserForm.name, F.video_note)
 async def video_note_in_name_handler(message: types.Message, state: FSMContext):
-    await send_error_message(message, "Пожалуйста, введите ваше имя текстом (не видеосообщение)")
+    await send_error_message(message, "Please enter your name textually (not video message)")
 
 # Обработчик фото в состоянии ввода имени
 @router.message(UserForm.name, F.photo)
 async def photo_in_name_handler(message: types.Message, state: FSMContext):
-    await send_error_message(message, "Пожалуйста, введите ваше имя текстом (не фотография)")
+    await send_error_message(message, "Please enter your name textually (not photo)")
 
 # Общий обработчик для всех остальных типов сообщений в состоянии ввода имени
 @router.message(UserForm.name)
 async def any_message_in_name_handler(message: types.Message, state: FSMContext):
-    await send_error_message(message, "Пожалуйста, введите ваше имя текстом")
+    await send_error_message(message, "Please enter your name textually")
 
 @router.message(UserForm.media)
 async def media_handler(message: types.Message, state: FSMContext):
@@ -358,7 +358,7 @@ async def process_photo_and_create_video(message: types.Message, state: FSMConte
     
     # Проверяем наличие файлов
     if not os.path.exists(image_path):
-        error_message = await message.answer("Изображение не найдено. Пожалуйста, отправьте фото снова.")
+        error_message = await message.answer("Image not found. Please send the photo again.")
         
         # Сохраняем сообщение об ошибке в БД
         with SessionLocal() as session:
@@ -393,7 +393,7 @@ async def process_photo_and_create_video(message: types.Message, state: FSMConte
         return
     
     if not os.path.exists(voice_path):
-        error_message = await message.answer("Голосовое сообщение не найдено. Пожалуйста, отправьте голосовое сообщение снова.")
+        error_message = await message.answer("Voice message not found. Please send the voice message again.")
         
         # Сохраняем сообщение об ошибке в БД
         with SessionLocal() as session:
@@ -520,7 +520,7 @@ async def process_photo_and_create_video(message: types.Message, state: FSMConte
             
     except Exception as e:
         logger.error(f"Ошибка при создании видео: {e}")
-        error_message = await message.answer("Произошла ошибка при создании видео. Пожалуйста, попробуйте еще раз.")
+        error_message = await message.answer("An error occurred while creating video. Please try again.")
         
         # Сохраняем сообщение об ошибке в БД
         with SessionLocal() as session:
