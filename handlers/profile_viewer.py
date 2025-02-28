@@ -6,6 +6,8 @@ from handlers.shared import UserForm, profile_completion_keyboard, main_menu_key
 import logging
 import os
 from aiogram.filters import Command
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+import asyncio
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -69,7 +71,7 @@ async def mark_profile_as_viewed(viewer_id: int, viewed_id: int):
         return False
 
 async def add_like(liker_id: int, liked_id: int):
-    """Добавляет лайк от одного пользователя другому"""
+    """Добавляет лайк от одного пользователя другому и отправляет уведомление при взаимном лайке"""
     with SessionLocal() as session:
         # Проверяем, существует ли уже такой лайк
         existing_like = session.query(Like).filter(
@@ -92,9 +94,225 @@ async def add_like(liker_id: int, liked_id: int):
                 Like.liked_id == liker_id
             ).first()
             
+            # Если лайк взаимный, отправляем уведомления обоим пользователям
+            if mutual_like:
+                # Получаем данные обоих пользователей
+                liker_user = session.query(User).filter(User.user_id == liker_id).first()
+                liked_user = session.query(User).filter(User.user_id == liked_id).first()
+                
+                if liker_user and liked_user:
+                    # Формируем кликабельные ссылки на профили
+                    liker_link = f"[{liker_user.name}](tg://user?id={liker_id})"
+                    liked_link = f"[{liked_user.name}](tg://user?id={liked_id})"
+                    
+                    # Отправляем уведомление лайкеру
+                    from aiogram import Bot
+                    from bot import TOKEN
+                    bot = Bot(token=TOKEN)
+                    
+                    try:
+                        # Переменные для хранения ID сообщений с видео
+                        liked_video_message_id = None
+                        liker_video_message_id = None
+                        
+                        # Удаляем все существующие видеосообщения у пользователя, который ставит лайк вторым
+                        # Это нужно, чтобы избежать наслоения видеосообщений
+                        with SessionLocal() as clean_session:
+                            # Получаем все сообщения пользователя
+                            liker_messages = clean_session.query(DBMessage).filter(
+                                DBMessage.user_id == liker_id
+                            ).all()
+                            
+                            # Пытаемся удалить каждое сообщение
+                            for msg in liker_messages:
+                                try:
+                                    await bot.delete_message(liker_id, msg.message_id)
+                                    logger.info(f"Удалено сообщение {msg.message_id} у пользователя {liker_id}")
+                                    clean_session.delete(msg)
+                                except Exception as e:
+                                    logger.error(f"Ошибка при удалении сообщения {msg.message_id}: {str(e)}")
+                            
+                            clean_session.commit()
+                        
+                        # Отправляем видеосообщение лайкеру (видео лайкнутого пользователя)
+                        if liked_user.video_file_id:
+                            liked_video_message = await bot.send_video_note(
+                                liker_id,
+                                liked_user.video_file_id
+                            )
+                            liked_video_message_id = liked_video_message.message_id
+                            
+                            # Сохраняем сообщение с видео в БД
+                            liked_video_db = DBMessage(
+                                user_id=liker_id,
+                                message_id=liked_video_message_id
+                            )
+                            session.add(liked_video_db)
+                            session.commit()
+                        
+                        # Отправляем видеосообщение лайкнутому пользователю (видео лайкера)
+                        if liker_user.video_file_id:
+                            liker_video_message = await bot.send_video_note(
+                                liked_id,
+                                liker_user.video_file_id
+                            )
+                            liker_video_message_id = liker_video_message.message_id
+                            
+                            # Сохраняем сообщение с видео в БД
+                            liker_video_db = DBMessage(
+                                user_id=liked_id,
+                                message_id=liker_video_message_id
+                            )
+                            session.add(liker_video_db)
+                            session.commit()
+                        
+                        # Создаем клавиатуру с кнопкой для начала чата
+                        liker_chat_keyboard = InlineKeyboardMarkup(
+                            inline_keyboard=[
+                                [InlineKeyboardButton(
+                                    text=f"Chat with {liked_user.name}",
+                                    url=f"tg://user?id={liked_id}"
+                                )]
+                            ]
+                        )
+                        
+                        liked_chat_keyboard = InlineKeyboardMarkup(
+                            inline_keyboard=[
+                                [InlineKeyboardButton(
+                                    text=f"Chat with {liker_user.name}",
+                                    url=f"tg://user?id={liker_id}"
+                                )]
+                            ]
+                        )
+                        
+                        # Отправляем уведомление лайкеру о взаимном лайке с кнопкой для начала чата
+                        liker_message = await bot.send_message(
+                            liker_id,
+                            f"🎉 It's a match! You and {liked_link} liked each other!",
+                            parse_mode="Markdown",
+                            reply_markup=liker_chat_keyboard
+                        )
+                        
+                        # Сохраняем сообщение в БД
+                        liker_message_db = DBMessage(
+                            user_id=liker_id,
+                            message_id=liker_message.message_id
+                        )
+                        session.add(liker_message_db)
+                        
+                        # Отправляем уведомление лайкнутому пользователю о взаимном лайке с кнопкой для начала чата
+                        liked_message = await bot.send_message(
+                            liked_id,
+                            f"🎉 It's a match! You and {liker_link} liked each other!",
+                            parse_mode="Markdown",
+                            reply_markup=liked_chat_keyboard
+                        )
+                        
+                        # Сохраняем сообщение в БД
+                        liked_message_db = DBMessage(
+                            user_id=liked_id,
+                            message_id=liked_message.message_id
+                        )
+                        session.add(liked_message_db)
+                        session.commit()
+                        
+                        logger.info(f"Отправлены уведомления о взаимном лайке между {liker_id} и {liked_id}")
+                        
+                        # Запускаем асинхронную задачу для удаления сообщений через 30 секунд
+                        # Это даст пользователям время нажать на кнопку чата
+                        asyncio.create_task(delete_match_notification_after_delay(
+                            bot, 
+                            liker_id, liker_message.message_id, liked_video_message_id,
+                            liked_id, liked_message.message_id, liker_video_message_id,
+                            30
+                        ))
+                        
+                    except Exception as e:
+                        logger.error(f"Ошибка при отправке уведомления о взаимном лайке: {e}")
+                    finally:
+                        await bot.session.close()
+            
             return bool(mutual_like)  # Возвращаем True, если лайк взаимный
         
         return False  # Если лайк уже существовал
+
+async def delete_match_notification_after_delay(
+    bot, 
+    liker_id, liker_message_id, liked_video_message_id,
+    liked_id, liked_message_id, liker_video_message_id,
+    delay_seconds
+):
+    """Удаляет уведомления о взаимном лайке и видеосообщения после указанной задержки"""
+    try:
+        # Ждем указанное количество секунд
+        await asyncio.sleep(delay_seconds)
+        
+        # Удаляем текстовое сообщение у лайкера
+        try:
+            if liker_message_id:
+                await bot.delete_message(liker_id, liker_message_id)
+                logger.info(f"Удалено текстовое уведомление о взаимном лайке у пользователя {liker_id}")
+                
+                # Удаляем запись из БД
+                with SessionLocal() as session:
+                    session.query(DBMessage).filter(
+                        DBMessage.user_id == liker_id,
+                        DBMessage.message_id == liker_message_id
+                    ).delete()
+                    session.commit()
+        except Exception as e:
+            logger.error(f"Ошибка при удалении текстового уведомления у лайкера {liker_id}: {e}")
+        
+        # Удаляем видеосообщение у лайкера
+        try:
+            if liked_video_message_id:
+                await bot.delete_message(liker_id, liked_video_message_id)
+                logger.info(f"Удалено видеосообщение у пользователя {liker_id}")
+                
+                # Удаляем запись из БД
+                with SessionLocal() as session:
+                    session.query(DBMessage).filter(
+                        DBMessage.user_id == liker_id,
+                        DBMessage.message_id == liked_video_message_id
+                    ).delete()
+                    session.commit()
+        except Exception as e:
+            logger.error(f"Ошибка при удалении видеосообщения у лайкера {liker_id}: {e}")
+        
+        # Удаляем текстовое сообщение у лайкнутого пользователя
+        try:
+            if liked_message_id:
+                await bot.delete_message(liked_id, liked_message_id)
+                logger.info(f"Удалено текстовое уведомление о взаимном лайке у пользователя {liked_id}")
+                
+                # Удаляем запись из БД
+                with SessionLocal() as session:
+                    session.query(DBMessage).filter(
+                        DBMessage.user_id == liked_id,
+                        DBMessage.message_id == liked_message_id
+                    ).delete()
+                    session.commit()
+        except Exception as e:
+            logger.error(f"Ошибка при удалении текстового уведомления у лайкнутого пользователя {liked_id}: {e}")
+        
+        # Удаляем видеосообщение у лайкнутого пользователя
+        try:
+            if liker_video_message_id:
+                await bot.delete_message(liked_id, liker_video_message_id)
+                logger.info(f"Удалено видеосообщение у пользователя {liked_id}")
+                
+                # Удаляем запись из БД
+                with SessionLocal() as session:
+                    session.query(DBMessage).filter(
+                        DBMessage.user_id == liked_id,
+                        DBMessage.message_id == liker_video_message_id
+                    ).delete()
+                    session.commit()
+        except Exception as e:
+            logger.error(f"Ошибка при удалении видеосообщения у лайкнутого пользователя {liked_id}: {e}")
+            
+    except Exception as e:
+        logger.error(f"Ошибка в функции удаления уведомлений о взаимном лайке: {e}")
 
 @router.callback_query(F.data == "meet_people")
 async def view_profiles_callback(callback: types.CallbackQuery, state: FSMContext):
@@ -218,6 +436,9 @@ async def profile_action_callback(callback: types.CallbackQuery, state: FSMConte
     data = await state.get_data()
     current_profile_id = data.get("current_profile_id")
     
+    # Переменная для отслеживания взаимного лайка
+    is_mutual = False
+    
     # Если это лайк, сохраняем его
     if callback.data == "like_profile":
         is_mutual = await add_like(callback.from_user.id, current_profile_id)
@@ -243,86 +464,114 @@ async def profile_action_callback(callback: types.CallbackQuery, state: FSMConte
     except Exception as e:
         logger.error(f"Ошибка при удалении сообщения с инструкцией: {e}")
     
-    # Затем очищаем остальные сообщения
-    await clean_messages(callback.bot, callback.message.chat.id, None)
-    
-    # Получаем следующий профиль
-    profiles = await get_matching_profiles(callback.from_user.id)
-    
-    if not profiles:
-        # Если профилей больше нет, отправляем сообщение и возвращаем основную клавиатуру
-        sent_message = await callback.bot.send_message(
-            callback.message.chat.id,
-            "No more profiles to view today. Come back tomorrow!",
-            reply_markup=main_menu_keyboard  # Возвращаем основную клавиатуру
-        )
+    # Очищаем остальные сообщения только если это не взаимный лайк
+    if not is_mutual:
+        await clean_messages(callback.bot, callback.message.chat.id, None)
         
-        # Сохраняем сообщение бота
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=callback.message.chat.id,
-                message_id=sent_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
+        # Получаем следующий профиль
+        profiles = await get_matching_profiles(callback.from_user.id)
         
-        # Устанавливаем состояние редактирования профиля
-        await state.set_state(UserForm.edit_profile)
-    else:
-        # Берем первый профиль из списка
-        profile = profiles[0]
-        
-        # Сохраняем ID текущего профиля в состоянии
-        await state.update_data(current_profile_id=profile.user_id)
-        
-        # Отмечаем профиль как просмотренный
-        await mark_profile_as_viewed(callback.from_user.id, profile.user_id)
-        
-        # Отправляем только видеосообщение без текстовой информации о профиле
-        if profile.video_file_id:
-            video_message = await callback.bot.send_video_note(
+        if not profiles:
+            # Если профилей больше нет, отправляем сообщение и возвращаем основную клавиатуру
+            sent_message = await callback.bot.send_message(
                 callback.message.chat.id,
-                profile.video_file_id
+                "No more profiles to view today. Come back tomorrow!",
+                reply_markup=main_menu_keyboard  # Возвращаем основную клавиатуру
             )
             
-            # Сохраняем сообщение с видео
+            # Сохраняем сообщение бота
             with SessionLocal() as session:
                 bot_message = DBMessage(
                     user_id=callback.message.chat.id,
-                    message_id=video_message.message_id
+                    message_id=sent_message.message_id
                 )
                 session.add(bot_message)
                 session.commit()
             
-            # Сохраняем ID видеосообщения в состоянии
-            await state.update_data(video_message_id=video_message.message_id)
-        
-        # Создаем клавиатуру для действий с профилем
-        profile_actions_keyboard = types.InlineKeyboardMarkup(
-            inline_keyboard=[
-                [
-                    types.InlineKeyboardButton(text="Like", callback_data="like_profile"),
-                    types.InlineKeyboardButton(text="Skip", callback_data="skip_profile")
-                ],
-                [types.InlineKeyboardButton(text="Back to Menu", callback_data="back_to_menu")]
-            ]
-        )
-        
-        # Отправляем сообщение с кнопками действий
-        action_message = await callback.bot.send_message(
-            callback.message.chat.id,
-            "What do you think?",
-            reply_markup=profile_actions_keyboard
-        )
-        
-        # Сохраняем сообщение с кнопками
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=callback.message.chat.id,
-                message_id=action_message.message_id
+            # Устанавливаем состояние редактирования профиля
+            await state.set_state(UserForm.edit_profile)
+        else:
+            # Берем первый профиль из списка
+            profile = profiles[0]
+            
+            # Сохраняем ID текущего профиля в состоянии
+            await state.update_data(current_profile_id=profile.user_id)
+            
+            # Отмечаем профиль как просмотренный
+            await mark_profile_as_viewed(callback.from_user.id, profile.user_id)
+            
+            # Отправляем только видеосообщение без текстовой информации о профиле
+            if profile.video_file_id:
+                video_message = await callback.bot.send_video_note(
+                    callback.message.chat.id,
+                    profile.video_file_id
+                )
+                
+                # Сохраняем сообщение с видео
+                with SessionLocal() as session:
+                    bot_message = DBMessage(
+                        user_id=callback.message.chat.id,
+                        message_id=video_message.message_id
+                    )
+                    session.add(bot_message)
+                    session.commit()
+                
+                # Сохраняем ID видеосообщения в состоянии
+                await state.update_data(video_message_id=video_message.message_id)
+            
+            # Создаем клавиатуру для действий с профилем
+            profile_actions_keyboard = types.InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [
+                        types.InlineKeyboardButton(text="Like", callback_data="like_profile"),
+                        types.InlineKeyboardButton(text="Skip", callback_data="skip_profile")
+                    ],
+                    [types.InlineKeyboardButton(text="Back to Menu", callback_data="back_to_menu")]
+                ]
             )
-            session.add(bot_message)
-            session.commit()
+            
+            # Отправляем сообщение с кнопками действий
+            action_message = await callback.bot.send_message(
+                callback.message.chat.id,
+                "What do you think?",
+                reply_markup=profile_actions_keyboard
+            )
+            
+            # Сохраняем сообщение с кнопками
+            with SessionLocal() as session:
+                bot_message = DBMessage(
+                    user_id=callback.message.chat.id,
+                    message_id=action_message.message_id
+                )
+                session.add(bot_message)
+                session.commit()
+    else:
+        # Если это взаимный лайк, переходим в главное меню после задержки
+        # Это даст пользователю время увидеть уведомление о взаимном лайке
+        # и нажать на кнопку чата
+        
+        # Удаляем видеосообщение текущего профиля, чтобы оно не мешало
+        if 'video_message_id' in data:
+            try:
+                video_message_id = data['video_message_id']
+                await callback.bot.delete_message(
+                    callback.message.chat.id,
+                    video_message_id
+                )
+                logger.info(f"Удалено видеосообщение текущего профиля: {video_message_id}")
+                
+                # Удаляем запись из БД
+                with SessionLocal() as session:
+                    session.query(DBMessage).filter(
+                        DBMessage.user_id == callback.message.chat.id,
+                        DBMessage.message_id == video_message_id
+                    ).delete()
+                    session.commit()
+            except Exception as e:
+                logger.error(f"Ошибка при удалении видеосообщения текущего профиля: {e}")
+        
+        # Устанавливаем состояние редактирования профиля
+        await state.set_state(UserForm.edit_profile)
 
 @router.callback_query(F.data == "back_to_menu")
 async def back_to_menu_callback(callback: types.CallbackQuery, state: FSMContext):
