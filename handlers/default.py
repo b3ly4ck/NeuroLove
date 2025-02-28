@@ -164,24 +164,6 @@ async def process_adult_no(callback: types.CallbackQuery, state: FSMContext):
 @router.callback_query(UserForm.gender)
 async def process_gender_selection(callback: types.CallbackQuery, state: FSMContext):
     """Обработчик выбора пола"""
-    # Проверяем наличие username
-    if not callback.from_user.username:
-        # Если username отсутствует, отправляем сообщение с инструкцией
-        await callback.message.edit_text(
-            "⚠️ To use this bot, you need to set a username in your Telegram settings.\n\n"
-            "1. Go to Settings → Edit Profile\n"
-            "2. Set a username\n"
-            "3. Return to this chat and type /start again\n\n"
-            "A username is required for other users to be able to contact you."
-        )
-        
-        # Сбрасываем состояние
-        await state.clear()
-        
-        # Отвечаем на callback, чтобы убрать часы загрузки
-        await callback.answer()
-        return
-    
     # Получаем выбранный пол
     gender_data = callback.data.split("_")[1]
     gender_map = {
@@ -206,32 +188,6 @@ async def process_gender_selection(callback: types.CallbackQuery, state: FSMCont
 
 @router.message(UserForm.name, F.text)
 async def name_handler(message: types.Message, state: FSMContext):
-    # Проверяем наличие username
-    if not message.from_user.username:
-        # Если username отсутствует, отправляем сообщение с инструкцией
-        sent_message = await message.answer(
-            "⚠️ To use this bot, you need to set a username in your Telegram settings.\n\n"
-            "1. Go to Settings → Edit Profile\n"
-            "2. Set a username\n"
-            "3. Return to this chat and type /start again\n\n"
-            "A username is required for other users to be able to contact you."
-        )
-        
-        # Сохраняем сообщение бота
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=sent_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
-        
-        # Сбрасываем состояние
-        await state.clear()
-        
-        # Не продолжаем регистрацию
-        return
-    
     name = message.text.strip()
     
     # Проверяем, что имя не содержит цифр и имеет минимальную длину
@@ -292,32 +248,6 @@ async def any_message_in_name_handler(message: types.Message, state: FSMContext)
 
 @router.message(UserForm.media)
 async def media_handler(message: types.Message, state: FSMContext):
-    # Проверяем наличие username
-    if not message.from_user.username:
-        # Если username отсутствует, отправляем сообщение с инструкцией
-        sent_message = await message.answer(
-            "⚠️ To use this bot, you need to set a username in your Telegram settings.\n\n"
-            "1. Go to Settings → Edit Profile\n"
-            "2. Set a username\n"
-            "3. Return to this chat and type /start again\n\n"
-            "A username is required for other users to be able to contact you."
-        )
-        
-        # Сохраняем сообщение бота
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=sent_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
-        
-        # Сбрасываем состояние
-        await state.clear()
-        
-        # Не продолжаем регистрацию
-        return
-    
     # Сохраняем сообщение пользователя
     with SessionLocal() as session:
         new_message = DBMessage(
@@ -329,19 +259,22 @@ async def media_handler(message: types.Message, state: FSMContext):
 
     if message.voice:
         # Используем существующий обработчик голосовых сообщений
-        await handle_voice(message)
-        await state.update_data(voice_file_id=message.voice.file_id)
+        voice_processed = await handle_voice(message)
         
-        # Просим пользователя отправить фото
-        sent_message = await message.answer("Great! Now please send me a photo to create your profile video.")
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=sent_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
-        await state.set_state(UserForm.photo)
+        # Если голосовое сообщение обработано успешно, переходим к следующему шагу
+        if voice_processed:
+            await state.update_data(voice_file_id=message.voice.file_id)
+            
+            # Просим пользователя отправить фото
+            sent_message = await message.answer("Great! Now please send me a photo to create your profile video.")
+            with SessionLocal() as session:
+                bot_message = DBMessage(
+                    user_id=message.chat.id,
+                    message_id=sent_message.message_id
+                )
+                session.add(bot_message)
+                session.commit()
+            await state.set_state(UserForm.photo)
         return
     elif message.video_note:
         # Сохраняем ID оригинального видеосообщения пользователя
@@ -403,32 +336,6 @@ async def media_handler(message: types.Message, state: FSMContext):
 
 @router.message(UserForm.photo, F.photo)
 async def process_photo_and_create_video(message: types.Message, state: FSMContext):
-    # Проверяем наличие username
-    if not message.from_user.username:
-        # Если username отсутствует, отправляем сообщение с инструкцией
-        sent_message = await message.answer(
-            "⚠️ To use this bot, you need to set a username in your Telegram settings.\n\n"
-            "1. Go to Settings → Edit Profile\n"
-            "2. Set a username\n"
-            "3. Return to this chat and type /start again\n\n"
-            "A username is required for other users to be able to contact you."
-        )
-        
-        # Сохраняем сообщение бота
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=sent_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
-        
-        # Сбрасываем состояние
-        await state.clear()
-        
-        # Не продолжаем регистрацию
-        return
-    
     # Сохраняем сообщение пользователя
     with SessionLocal() as session:
         new_message = DBMessage(

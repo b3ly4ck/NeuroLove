@@ -792,7 +792,7 @@ async def view_own_profile(message: types.Message, state: FSMContext):
         
         # Отправляем информацию о профиле
         profile_info_message = await message.answer(
-            f"👤 Your Profile:\nName: {user.name}\nAge: {user.age}\nGender: {user.gender}",
+            f"👤 Your Profile:\nName: {user.name}\nGender: {user.gender}",
             reply_markup=profile_actions_keyboard
         )
         
@@ -1038,7 +1038,7 @@ async def view_own_profile_callback(callback: types.CallbackQuery, state: FSMCon
         # 2. Затем отправляем информацию о профиле
         profile_message = await callback.bot.send_message(
             callback.message.chat.id,
-            f"👤 Your Profile:\nName: {user.name}\nAge: {user.age}\nGender: {user.gender}",
+            f"👤 Your Profile:\nName: {user.name}\nGender: {user.gender}",
             reply_markup=main_menu_keyboard  # Возвращаем основную клавиатуру
         )
         
