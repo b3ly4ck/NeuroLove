@@ -19,6 +19,7 @@ from handlers.video_processor import (
 )
 from aiogram.types import FSInputFile
 from handlers.shared import UserForm, profile_completion_keyboard, main_menu_keyboard
+import re  # Добавьте этот импорт в начало файла, если его еще нет
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -35,8 +36,7 @@ is_adult_keyboard = types.InlineKeyboardMarkup(
 gender_keyboard = types.InlineKeyboardMarkup(
     inline_keyboard=[
         [types.InlineKeyboardButton(text="Female", callback_data="gender_female")],
-        [types.InlineKeyboardButton(text="Male", callback_data="gender_male")],
-        [types.InlineKeyboardButton(text="HELICOPTER", callback_data="gender_helicopter")]
+        [types.InlineKeyboardButton(text="Male", callback_data="gender_male")]
     ]
 )
 
@@ -127,8 +127,7 @@ async def process_gender_selection(callback: types.CallbackQuery, state: FSMCont
     gender_data = callback.data.split("_")[1]
     gender_map = {
         "female": "Female",
-        "male": "Male",
-        "helicopter": "HELICOPTER"
+        "male": "Male"
     }
     gender = gender_map.get(gender_data, "Other")
     
@@ -142,13 +141,23 @@ async def process_gender_selection(callback: types.CallbackQuery, state: FSMCont
     
     # Устанавливаем состояние для ожидания имени
     await state.set_state(UserForm.name)
-    
+
     # Отвечаем на callback, чтобы убрать часы загрузки
     await callback.answer()
 
-@router.message(UserForm.name)
+@router.message(UserForm.name, F.text)
 async def name_handler(message: types.Message, state: FSMContext):
-    # Очищаем старые сообщения
+    name = message.text.strip()
+    
+    # Проверяем, что имя не содержит цифр и имеет минимальную длину
+    if len(name) < 2 or re.search(r'\d', name):
+        await send_error_message(
+            message, 
+            "Пожалуйста, введите корректное имя (минимум 2 символа, без цифр)"
+        )
+        return 
+    
+    # Если имя валидное, очищаем старые сообщения
     await clean_messages(message.bot, message.chat.id, message.message_id)
     
     # Сохраняем сообщение пользователя
@@ -159,22 +168,8 @@ async def name_handler(message: types.Message, state: FSMContext):
         )
         session.add(new_message)
         session.commit()
-
-    name = message.text.strip()
-    
-    if len(name) < 2:
-        sent_message = await message.answer("Please enter a valid name (at least 2 characters)")
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=sent_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
-        return 
     
     await state.update_data(name=name)
-    await asyncio.sleep(2)
     
     sent_message = await message.answer(
         f"Thank you, {name}! Now let's record a voice message or a circle video of yourself."
@@ -186,7 +181,29 @@ async def name_handler(message: types.Message, state: FSMContext):
         )
         session.add(bot_message)
         session.commit()
+    
+    # Устанавливаем состояние для ожидания медиа
     await state.set_state(UserForm.media)
+
+# Обработчик голосовых сообщений в состоянии ввода имени
+@router.message(UserForm.name, F.voice)
+async def voice_in_name_handler(message: types.Message, state: FSMContext):
+    await send_error_message(message, "Пожалуйста, введите ваше имя текстом (не голосовое сообщение)")
+
+# Обработчик видеосообщений в состоянии ввода имени
+@router.message(UserForm.name, F.video_note)
+async def video_note_in_name_handler(message: types.Message, state: FSMContext):
+    await send_error_message(message, "Пожалуйста, введите ваше имя текстом (не видеосообщение)")
+
+# Обработчик фото в состоянии ввода имени
+@router.message(UserForm.name, F.photo)
+async def photo_in_name_handler(message: types.Message, state: FSMContext):
+    await send_error_message(message, "Пожалуйста, введите ваше имя текстом (не фотография)")
+
+# Общий обработчик для всех остальных типов сообщений в состоянии ввода имени
+@router.message(UserForm.name)
+async def any_message_in_name_handler(message: types.Message, state: FSMContext):
+    await send_error_message(message, "Пожалуйста, введите ваше имя текстом")
 
 @router.message(UserForm.media)
 async def media_handler(message: types.Message, state: FSMContext):
@@ -297,6 +314,27 @@ async def process_photo_and_create_video(message: types.Message, state: FSMConte
         
         # Проверяем, что видео создано
         if os.path.exists(output_path):
+            # Удаляем сообщение "Creating your video message..."
+            try:
+                await processing_message.delete()
+                # Удаляем запись из БД
+                with SessionLocal() as session:
+                    session.query(DBMessage).filter(
+                        DBMessage.user_id == message.chat.id,
+                        DBMessage.message_id == processing_message.message_id
+                    ).delete()
+                    session.commit()
+                logger.info(f"Удалено сообщение о создании видео: {processing_message.message_id}")
+            except Exception as e:
+                logger.error(f"Ошибка при удалении сообщения о создании видео: {e}")
+            
+            # Удаляем фото пользователя
+            try:
+                await message.delete()
+                logger.info(f"Удалено фото пользователя: {message.message_id}")
+            except Exception as e:
+                logger.error(f"Ошибка при удалении фото пользователя: {e}")
+            
             # Отправляем видео как видеозаметку
             video_file = FSInputFile(output_path)
             video_message = await message.answer_video_note(video_file)
@@ -429,7 +467,7 @@ async def edit_profile_callback(callback: types.CallbackQuery, state: FSMContext
     
     # Устанавливаем состояние редактирования профиля
     await state.set_state(UserForm.edit_profile)
-    
+
     # Отвечаем на callback
     await callback.answer()
 
@@ -545,6 +583,41 @@ async def cancel_delete_profile_callback(callback: types.CallbackQuery, state: F
     
     # Отвечаем на callback
     await callback.answer()
+
+async def send_error_message(message: types.Message, error_text: str):
+    """Отправляет сообщение об ошибке, удаляет его через 2 секунды и удаляет сообщение пользователя"""
+    # Удаляем сообщение пользователя с невалидной информацией
+    try:
+        await message.delete()
+        logger.info(f"Удалено сообщение пользователя с невалидной информацией: {message.message_id}")
+    except Exception as e:
+        logger.error(f"Ошибка при удалении сообщения пользователя: {e}")
+    
+    # Отправляем сообщение об ошибке
+    error_message = await message.answer(error_text)
+    
+    # Сохраняем сообщение об ошибке в БД
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=error_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Ждем 2 секунды и удаляем сообщение об ошибке
+    await asyncio.sleep(2)
+    try:
+        await error_message.delete()
+        # Удаляем запись из БД
+        with SessionLocal() as session:
+            session.query(DBMessage).filter(
+                DBMessage.user_id == message.chat.id,
+                DBMessage.message_id == error_message.message_id
+            ).delete()
+            session.commit()
+    except Exception as e:
+        logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
 
 def register_command_handlers(dp):
     dp.include_router(router)

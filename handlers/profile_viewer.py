@@ -30,10 +30,6 @@ async def get_matching_profiles(user_id: int, limit: int = 10):
         # Определяем противоположный пол
         target_gender = "Female" if current_user.gender == "Male" else "Male"
         
-        # Если пользователь выбрал HELICOPTER, показываем всех
-        if current_user.gender == "HELICOPTER":
-            target_gender = None
-        
         # Базовый запрос - исключаем самого пользователя
         query = session.query(User).filter(
             User.user_id != user_id
@@ -46,9 +42,8 @@ async def get_matching_profiles(user_id: int, limit: int = 10):
         
         query = query.filter(~User.user_id.in_(viewed_subquery))
         
-        # Если нужен определенный пол, добавляем фильтр
-        if target_gender:
-            query = query.filter(User.gender == target_gender)
+        # Фильтр по полу
+        query = query.filter(User.gender == target_gender)
         
         # Получаем профили
         matching_profiles = query.limit(limit).all()

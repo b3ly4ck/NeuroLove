@@ -1,6 +1,8 @@
 import os
+import asyncio
 from aiogram import Router, types, F
 from aiogram.types import Voice
+from aiogram.fsm.context import FSMContext
 import logging
 from db.users_db import SessionLocal, Message as DBMessage
 from utils.message_cleaner import clean_messages
@@ -17,13 +19,11 @@ VOICES_DIR = os.path.join(BASE_DIR, "voices")
 os.makedirs(PICTURES_DIR, exist_ok=True)
 os.makedirs(VOICES_DIR, exist_ok=True)
 
-@router.message(F.voice)
-async def handle_voice(message: types.Message):
+# Удаляем декоратор @router.message, чтобы функция не перехватывала все голосовые сообщения
+# @router.message(F.voice)
+async def handle_voice(message: types.Message, state: FSMContext = None):
     """Обработчик голосовых сообщений"""
     try:
-        # Очищаем старые сообщения
-        await clean_messages(message.bot, message.chat.id, message.message_id)
-        
         # Получаем голосовое сообщение
         voice: Voice = message.voice
         
@@ -46,8 +46,6 @@ async def handle_voice(message: types.Message):
             session.add(new_message)
             session.commit()
         
-
-            
         logger.info(f"Голосовое сообщение сохранено: {file_path}")
         
     except Exception as e:

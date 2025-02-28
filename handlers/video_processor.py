@@ -159,11 +159,14 @@ async def create_video(message: types.Message):
             session.add(bot_message)
             session.commit()
 
-@router.message(F.video_note)
-async def handle_video_note(message: types.Message, state: FSMContext):
+# Удаляем декоратор @router.message, чтобы функция не перехватывала все видео сообщения
+# @router.message(F.video_note)
+async def handle_video_note(message: types.Message, state: FSMContext = None):
     try:
-        # Получаем текущее состояние пользователя
-        current_state = await state.get_state()
+        # Получаем текущее состояние пользователя, если state передан
+        current_state = None
+        if state:
+            current_state = await state.get_state()
         
         # Если пользователь находится в процессе регистрации, не удаляем видеосообщение
         if current_state in ["UserForm:media", "UserForm:voice", "UserForm:photo"]:
@@ -191,15 +194,11 @@ async def handle_video_note(message: types.Message, state: FSMContext):
             session.add(bot_message)
             session.commit()
         
-        # Ждем 2 секунды
+        # Ждем 2 секунды и удаляем информационное сообщение
         await asyncio.sleep(2)
-        
-        # Удаляем информационное сообщение
         try:
             await sent_message.delete()
-            logger.info(f"Удалено информационное сообщение с ID: {sent_message.message_id}")
-            
-            # Удаляем запись о сообщении из БД
+            # Удаляем запись из БД
             with SessionLocal() as session:
                 session.query(DBMessage).filter(
                     DBMessage.user_id == message.chat.id,
