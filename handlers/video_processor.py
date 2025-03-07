@@ -33,46 +33,47 @@ async def process_video(image_path: str, voice_path: str, output_path: str):
         os.makedirs(temp_dir, exist_ok=True)
         
         # Создаем временный файл для выходного видео
-        with tempfile.NamedTemporaryFile(suffix='.mp4', dir=temp_dir, delete=False) as temp_file:
-            output_path = temp_file.name
-            
-            # Загружаем аудио и изображение
-            audio = AudioFileClip(voice_path)
-            image = ImageClip(image_path)
-            
-            # Устанавливаем длительность видео равной длительности аудио
-            video = image.set_duration(audio.duration)
-            
-            # Добавляем аудио к видео
-            final_video = video.set_audio(audio)
-            
-            # Записываем результат
-            final_video.write_videofile(
-                output_path,
-                fps=1,
-                codec='libx264',
-                audio_codec='aac',
-                temp_audiofile='temp-audio.m4a',
-                remove_temp=True
-            )
-            
-            # Закрываем клипы
-            audio.close()
-            video.close()
-            final_video.close()
-            
-            return True
-            
+        temp_output = os.path.join(temp_dir, f"temp_{os.path.basename(output_path)}")
+        
+        # Загружаем аудио и изображение
+        audio = AudioFileClip(voice_path)
+        image = ImageClip(image_path)
+        
+        # Устанавливаем длительность видео равной длительности аудио
+        video = image.set_duration(audio.duration)
+        
+        # Добавляем аудио к видео
+        final_video = video.set_audio(audio)
+        
+        # Записываем результат
+        final_video.write_videofile(
+            temp_output,
+            fps=1,
+            codec='libx264',
+            audio_codec='aac',
+            temp_audiofile='temp-audio.m4a',
+            remove_temp=True
+        )
+        
+        # Копируем результат в нужную директорию
+        import shutil
+        shutil.copy2(temp_output, output_path)
+        
+        # Закрываем клипы
+        audio.close()
+        video.close()
+        final_video.close()
+        
+        return True
+        
     except Exception as e:
         logger.error(f"Error creating video: {e}")
         return False
     finally:
         # Удаляем временные файлы
         try:
-            if os.path.exists(image_path):
-                os.remove(image_path)
-            if os.path.exists(voice_path):
-                os.remove(voice_path)
+            if os.path.exists(temp_output):
+                os.remove(temp_output)
         except Exception as e:
             logger.error(f"Error removing temp files: {e}")
 

@@ -25,14 +25,15 @@ os.makedirs(VOICES_DIR, exist_ok=True)
 # @router.message(F.voice)
 async def handle_voice(message: types.Message, state: FSMContext = None):
     """Обработчик голосовых сообщений"""
-    # Создаем временную директорию для голосовых сообщений
-    temp_dir = os.path.join(tempfile.gettempdir(), 'voices')
-    os.makedirs(temp_dir, exist_ok=True)
-    
-    # Создаем временный файл
-    with tempfile.NamedTemporaryFile(suffix='.ogg', dir=temp_dir, delete=False) as temp_file:
-        file_path = temp_file.name
-        try:
+    try:
+        # Создаем временную директорию для голосовых сообщений
+        temp_dir = os.path.join(tempfile.gettempdir(), 'voices')
+        os.makedirs(temp_dir, exist_ok=True)
+        
+        # Создаем временный файл
+        with tempfile.NamedTemporaryFile(suffix='.ogg', dir=temp_dir, delete=False) as temp_file:
+            file_path = temp_file.name
+            
             # Скачиваем файл
             await message.voice.download(destination_file=file_path)
             
@@ -54,12 +55,6 @@ async def handle_voice(message: types.Message, state: FSMContext = None):
                     session.add(bot_message)
                     session.commit()
                 
-                # Удаляем временный файл
-                try:
-                    os.remove(file_path)
-                except Exception as e:
-                    logger.error(f"Error removing temp file: {e}")
-                
                 return False
             
             # Сохраняем сообщение пользователя в БД
@@ -71,29 +66,34 @@ async def handle_voice(message: types.Message, state: FSMContext = None):
                 session.add(new_message)
                 session.commit()
             
+            # Копируем файл в нужную директорию для дальнейшей обработки
+            user_voice_path = os.path.join(temp_dir, f"{message.from_user.id}.ogg")
+            import shutil
+            shutil.copy2(file_path, user_voice_path)
+            
             return True
             
+    except Exception as e:
+        logger.error(f"Error processing voice message: {e}")
+        error_message = await message.answer("Error processing voice message. Please try again.")
+        
+        # Сохраняем сообщение об ошибке в БД
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=error_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
+        
+        return False
+    finally:
+        # Удаляем временный файл
+        try:
+            if os.path.exists(file_path):
+                os.remove(file_path)
         except Exception as e:
-            logger.error(f"Error processing voice message: {e}")
-            error_message = await message.answer("Error processing voice message. Please try again.")
-            
-            # Сохраняем сообщение об ошибке в БД
-            with SessionLocal() as session:
-                bot_message = DBMessage(
-                    user_id=message.chat.id,
-                    message_id=error_message.message_id
-                )
-                session.add(bot_message)
-                session.commit()
-            
-            return False
-        finally:
-            # Всегда пытаемся удалить временный файл
-            try:
-                if os.path.exists(file_path):
-                    os.remove(file_path)
-            except Exception as e:
-                logger.error(f"Error removing temp file: {e}")
+            logger.error(f"Error removing temp file: {e}")
 
 def register_voice_handlers(dp):
     dp.include_router(router) 
