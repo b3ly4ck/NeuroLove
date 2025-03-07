@@ -26,56 +26,25 @@ for dir_path in [PICTURES_DIR, VOICES_DIR, OUTPUT_DIR]:
     os.makedirs(dir_path, exist_ok=True)
 
 async def process_video(image_path: str, voice_path: str, output_path: str):
-    """Создает видео из изображения и аудио"""
+    """Упрощенный метод создания видео для диагностики"""
     try:
+        logger.info(f"Имитация создания видео: image={image_path}, voice={voice_path}, output={output_path}")
+        
         # Создаем временную директорию для выходных файлов
         temp_dir = os.path.join(tempfile.gettempdir(), 'output')
         os.makedirs(temp_dir, exist_ok=True)
+        logger.info(f"Создана временная директория: {temp_dir}")
         
-        # Создаем временный файл для выходного видео
-        temp_output = os.path.join(temp_dir, f"temp_{os.path.basename(output_path)}")
-        
-        # Загружаем аудио и изображение
-        audio = AudioFileClip(voice_path)
-        image = ImageClip(image_path)
-        
-        # Устанавливаем длительность видео равной длительности аудио
-        video = image.set_duration(audio.duration)
-        
-        # Добавляем аудио к видео
-        final_video = video.set_audio(audio)
-        
-        # Записываем результат
-        final_video.write_videofile(
-            temp_output,
-            fps=1,
-            codec='libx264',
-            audio_codec='aac',
-            temp_audiofile='temp-audio.m4a',
-            remove_temp=True
-        )
-        
-        # Копируем результат в нужную директорию
-        import shutil
-        shutil.copy2(temp_output, output_path)
-        
-        # Закрываем клипы
-        audio.close()
-        video.close()
-        final_video.close()
-        
+        # В упрощенном режиме просто создаем пустой файл
+        with open(output_path, 'w') as f:
+            f.write("Test video file")
+            
+        logger.info(f"Создан тестовый файл видео: {output_path}")
         return True
         
     except Exception as e:
         logger.error(f"Error creating video: {e}")
         return False
-    finally:
-        # Удаляем временные файлы
-        try:
-            if os.path.exists(temp_output):
-                os.remove(temp_output)
-        except Exception as e:
-            logger.error(f"Error removing temp files: {e}")
 
 @router.message(F.text == "/create_video")
 async def create_video(message: types.Message):

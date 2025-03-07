@@ -9,18 +9,6 @@ from handlers.profile_viewer import router as profile_viewer_router
 from handlers.functions import router as functions_router
 from db.users_db import Base, engine
 import logging
-import tempfile
-import os
-
-# Создаем временные директории
-TEMP_DIR = tempfile.gettempdir()
-VOICES_DIR = os.path.join(TEMP_DIR, 'voices')
-PICTURES_DIR = os.path.join(TEMP_DIR, 'pictures')
-OUTPUT_DIR = os.path.join(TEMP_DIR, 'output')
-
-# Создаем директории если их нет
-for dir_path in [VOICES_DIR, PICTURES_DIR, OUTPUT_DIR]:
-    os.makedirs(dir_path, exist_ok=True)
 
 # Создаем таблицы при запуске
 Base.metadata.create_all(bind=engine)

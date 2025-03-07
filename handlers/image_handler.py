@@ -41,78 +41,54 @@ def resize_to_square(image_path: str, size: int = 640):
         img.save(image_path, quality=95)
 
 async def handle_photo(message: types.Message, state: FSMContext = None):
-    """Обработчик фотографий"""
-    # Создаем временную директорию для фотографий
-    temp_dir = os.path.join(tempfile.gettempdir(), 'pictures')
-    os.makedirs(temp_dir, exist_ok=True)
-    
-    # Создаем временный файл
-    with tempfile.NamedTemporaryFile(suffix='.jpg', dir=temp_dir, delete=False) as temp_file:
-        file_path = temp_file.name
-        try:
-            # Скачиваем файл
-            await message.photo[-1].download(destination_file=file_path)
-            
-            # Открываем изображение для проверки
-            with Image.open(file_path) as img:
-                # Проверяем размеры
-                if img.width < 640 or img.height < 640:
-                    error_message = await message.answer("Image is too small. Please send a larger image (at least 640x640 pixels).")
-                    
-                    # Сохраняем сообщение об ошибке в БД
-                    with SessionLocal() as session:
-                        bot_message = DBMessage(
-                            user_id=message.chat.id,
-                            message_id=error_message.message_id
-                        )
-                        session.add(bot_message)
-                        session.commit()
-                    
-                    return False
-                
-                # Обрезаем изображение до квадрата
-                min_side = min(img.width, img.height)
-                left = (img.width - min_side) // 2
-                top = (img.height - min_side) // 2
-                right = left + min_side
-                bottom = top + min_side
-                
-                img_cropped = img.crop((left, top, right, bottom))
-                img_resized = img_cropped.resize((640, 640))
-                img_resized.save(file_path)
-            
-            # Сохраняем сообщение пользователя в БД
-            with SessionLocal() as session:
-                new_message = DBMessage(
-                    user_id=message.chat.id,
-                    message_id=message.message_id
-                )
-                session.add(new_message)
-                session.commit()
-            
-            return True
-            
-        except Exception as e:
-            logger.error(f"Error processing photo: {e}")
-            error_message = await message.answer("Error processing photo. Please try again.")
-            
-            # Сохраняем сообщение об ошибке в БД
-            with SessionLocal() as session:
-                bot_message = DBMessage(
-                    user_id=message.chat.id,
-                    message_id=error_message.message_id
-                )
-                session.add(bot_message)
-                session.commit()
-            
+    """Упрощенный обработчик фотографий для диагностики"""
+    try:
+        logger.info("Начинаю обработку фотографии")
+        
+        # Проверяем, что есть фото
+        if not message.photo:
+            logger.error("Фотография отсутствует")
+            await message.answer("No photo detected.")
             return False
-        finally:
-            # Всегда пытаемся удалить временный файл
-            try:
-                if os.path.exists(file_path):
-                    os.remove(file_path)
-            except Exception as e:
-                logger.error(f"Error removing temp file: {e}")
+        
+        # Выводим информацию о фото
+        photo = message.photo[-1]  # Берем последнее (самое качественное) фото
+        logger.info(f"Получено фото: ID={photo.file_id}, Size={photo.width}x{photo.height}")
+        
+        # Создаем временную директорию для фотографий
+        temp_dir = os.path.join(tempfile.gettempdir(), 'pictures')
+        os.makedirs(temp_dir, exist_ok=True)
+        logger.info(f"Создана временная директория: {temp_dir}")
+        
+        # Сохраняем сообщение пользователя в БД
+        with SessionLocal() as session:
+            new_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=message.message_id
+            )
+            session.add(new_message)
+            session.commit()
+            logger.info("Сообщение сохранено в БД")
+        
+        # Пока пропускаем обработку файла
+        # Это будем добавлять постепенно после выявления проблемы
+        
+        return True
+        
+    except Exception as e:
+        logger.error(f"Error processing photo: {e}")
+        error_message = await message.answer(f"Error processing photo: {str(e)}")
+        
+        # Сохраняем сообщение об ошибке в БД
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=error_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
+        
+        return False
 
 def register_image_handlers(dp):
     dp.include_router(router)

@@ -20,6 +20,18 @@ from handlers.video_processor import (
 from aiogram.types import FSInputFile
 from handlers.shared import UserForm, profile_completion_keyboard, main_menu_keyboard
 import re  # Добавьте этот импорт в начало файла, если его еще нет
+import tempfile
+
+# В начало файла после импортов добавляем создание временных директорий
+# Создаем временные директории
+TEMP_DIR = tempfile.gettempdir()
+VOICES_DIR = os.path.join(TEMP_DIR, 'voices')
+PICTURES_DIR = os.path.join(TEMP_DIR, 'pictures')
+OUTPUT_DIR = os.path.join(TEMP_DIR, 'output')
+
+# Создаем директории если их нет
+for dir_path in [VOICES_DIR, PICTURES_DIR, OUTPUT_DIR]:
+    os.makedirs(dir_path, exist_ok=True)
 
 logger = logging.getLogger(__name__)
 router = Router()
