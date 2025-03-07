@@ -1,0 +1,9 @@
+aiogram==3.4.1
+python-dotenv==1.0.0
+moviepy==1.0.3
+SQLAlchemy==2.0.27
+pillow==10.2.0
+psycopg2-binary==2.9.9
+python-magic==0.4.27
+aiohttp==3.9.3
+pydub==0.25.1 
