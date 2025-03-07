@@ -396,7 +396,6 @@ async def process_photo_and_create_video(message: types.Message, state: FSMConte
             session.commit()
         return
     
-    # Проверяем наличие аудиофайла
     if not os.path.exists(voice_path):
         logger.error(f"Аудиофайл не найден: {voice_path}")
         error_message = await message.answer("Voice file not found. Please send the voice message again.")
@@ -411,12 +410,18 @@ async def process_photo_and_create_video(message: types.Message, state: FSMConte
             session.commit()
         return
     
+    # Удаляем фотографию пользователя перед отправкой сообщения о создании видео
+    try:
+        await message.delete()
+        logger.info(f"Удалено фото пользователя: {message.message_id}")
+    except Exception as e:
+        logger.error(f"Ошибка при удалении фото пользователя: {e}")
+    
     # Очищаем старые сообщения
     await clean_messages(message.bot, message.chat.id, message.message_id)
     
     # Отправляем сообщение о начале обработки
     processing_message = await message.answer("Creating your video message...")
-    logger.info("Отправлено сообщение о начале обработки видео")
     
     # Сохраняем сообщение о начале обработки
     with SessionLocal() as session:
@@ -433,6 +438,21 @@ async def process_photo_and_create_video(message: types.Message, state: FSMConte
     
     if video_created and os.path.exists(output_path):
         logger.info(f"Видео успешно создано: {output_path}")
+        
+        # Удаляем сообщение "Creating your video message..."
+        try:
+            await processing_message.delete()
+            logger.info(f"Удалено сообщение о создании видео: {processing_message.message_id}")
+            
+            # Удаляем запись из БД
+            with SessionLocal() as session:
+                session.query(DBMessage).filter(
+                    DBMessage.user_id == message.chat.id,
+                    DBMessage.message_id == processing_message.message_id
+                ).delete()
+                session.commit()
+        except Exception as e:
+            logger.error(f"Ошибка при удалении сообщения о создании видео: {e}")
         
         # Отправляем видео как видеозаметку
         try:
