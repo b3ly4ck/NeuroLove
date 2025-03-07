@@ -9,6 +9,8 @@ from db.users_db import SessionLocal, Message as DBMessage
 from utils.message_cleaner import clean_messages
 from aiogram.fsm.context import FSMContext
 import asyncio
+import tempfile
+from moviepy.editor import VideoFileClip, AudioFileClip, CompositeVideoClip
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -24,40 +26,55 @@ for dir_path in [PICTURES_DIR, VOICES_DIR, OUTPUT_DIR]:
     os.makedirs(dir_path, exist_ok=True)
 
 async def process_video(image_path: str, voice_path: str, output_path: str):
-    """Создает видео из изображения и аудио файла"""
+    """Создает видео из изображения и аудио"""
     try:
-        # Создаем клипы
-        audio_clip = AudioFileClip(voice_path)
-        image_clip = ImageClip(image_path)
+        # Создаем временную директорию для выходных файлов
+        temp_dir = os.path.join(tempfile.gettempdir(), 'output')
+        os.makedirs(temp_dir, exist_ok=True)
         
-        # Устанавливаем длительность изображения равной длительности аудио
-        image_clip = image_clip.with_duration(audio_clip.duration)
-        
-        # Создаем видео
-        video = CompositeVideoClip([image_clip])
-        video = video.with_audio(audio_clip)
-
-        # Сохраняем видео с нужными параметрами
-        video.write_videofile(
-            output_path,
-            fps=30,
-            codec="libx264",
-            preset="medium",
-            bitrate="4000k",
-            audio_bitrate="100k",
-            threads=2,
-            logger=None
-        )
-
-        # Закрываем клипы
-        audio_clip.close()
-        image_clip.close()
-        video.close()
-        
-        return True
+        # Создаем временный файл для выходного видео
+        with tempfile.NamedTemporaryFile(suffix='.mp4', dir=temp_dir, delete=False) as temp_file:
+            output_path = temp_file.name
+            
+            # Загружаем аудио и изображение
+            audio = AudioFileClip(voice_path)
+            image = ImageClip(image_path)
+            
+            # Устанавливаем длительность видео равной длительности аудио
+            video = image.set_duration(audio.duration)
+            
+            # Добавляем аудио к видео
+            final_video = video.set_audio(audio)
+            
+            # Записываем результат
+            final_video.write_videofile(
+                output_path,
+                fps=1,
+                codec='libx264',
+                audio_codec='aac',
+                temp_audiofile='temp-audio.m4a',
+                remove_temp=True
+            )
+            
+            # Закрываем клипы
+            audio.close()
+            video.close()
+            final_video.close()
+            
+            return True
+            
     except Exception as e:
-        logger.error(f"Ошибка при создании видео: {e}")
+        logger.error(f"Error creating video: {e}")
         return False
+    finally:
+        # Удаляем временные файлы
+        try:
+            if os.path.exists(image_path):
+                os.remove(image_path)
+            if os.path.exists(voice_path):
+                os.remove(voice_path)
+        except Exception as e:
+            logger.error(f"Error removing temp files: {e}")
 
 @router.message(F.text == "/create_video")
 async def create_video(message: types.Message):
@@ -211,4 +228,7 @@ async def handle_video_note(message: types.Message, state: FSMContext = None):
         logger.info(f"Видеокружок обработан от пользователя {message.from_user.id}")
         
     except Exception as e:
-        logger.error(f"Ошибка при обработке видеокружка: {e}") 
+        logger.error(f"Ошибка при обработке видеокружка: {e}")
+
+def register_video_handlers(dp):
+    dp.include_router(router) 

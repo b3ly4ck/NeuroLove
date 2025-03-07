@@ -7,6 +7,7 @@ import logging
 from db.users_db import SessionLocal, Message as DBMessage
 from utils.message_cleaner import clean_messages
 from moviepy.audio.io.AudioFileClip import AudioFileClip
+import tempfile
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -24,47 +25,57 @@ os.makedirs(VOICES_DIR, exist_ok=True)
 # @router.message(F.voice)
 async def handle_voice(message: types.Message, state: FSMContext = None):
     """Обработчик голосовых сообщений"""
-    try:
-        # Получаем голосовое сообщение
-        voice: Voice = message.voice
-        
-        # Формируем имя файла просто по ID пользователя
-        file_name = f"{message.from_user.id}.ogg"
-        file_path = os.path.join(VOICES_DIR, file_name)
-        
-        # Скачиваем файл
-        await message.bot.download(
-            voice.file_id,
-            file_path
-        )
-        
-        # Проверяем длительность аудио
-        audio_clip = AudioFileClip(file_path)
-        duration = audio_clip.duration
-        audio_clip.close()
-        
-        # Если длительность превышает 59 секунд, просим пользователя записать более короткое сообщение
-        if duration > 59:
-            logger.info(f"Голосовое сообщение слишком длинное: {duration} секунд для пользователя {message.from_user.id}")
+    # Создаем временную директорию для голосовых сообщений
+    temp_dir = os.path.join(tempfile.gettempdir(), 'voices')
+    os.makedirs(temp_dir, exist_ok=True)
+    
+    # Создаем временный файл
+    with tempfile.NamedTemporaryFile(suffix='.ogg', dir=temp_dir, delete=False) as temp_file:
+        file_path = temp_file.name
+        try:
+            # Скачиваем файл
+            await message.voice.download(destination_file=file_path)
             
-            # Удаляем скачанный файл
-            try:
-                os.remove(file_path)
-                logger.info(f"Удален слишком длинный аудиофайл: {file_path}")
-            except Exception as e:
-                logger.error(f"Ошибка при удалении аудиофайла: {e}")
+            # Проверяем длительность
+            audio = AudioFileClip(file_path)
+            duration = audio.duration
+            audio.close()
             
-            # Удаляем сообщение пользователя
-            try:
-                await message.delete()
-                logger.info(f"Удалено голосовое сообщение пользователя: {message.message_id}")
-            except Exception as e:
-                logger.error(f"Ошибка при удалении голосового сообщения пользователя: {e}")
+            if duration > 59:
+                # Если длительность больше 59 секунд
+                error_message = await message.answer("Voice message is too long. Please record a message shorter than 59 seconds.")
+                
+                # Сохраняем сообщение об ошибке в БД
+                with SessionLocal() as session:
+                    bot_message = DBMessage(
+                        user_id=message.chat.id,
+                        message_id=error_message.message_id
+                    )
+                    session.add(bot_message)
+                    session.commit()
+                
+                # Удаляем временный файл
+                try:
+                    os.remove(file_path)
+                except Exception as e:
+                    logger.error(f"Error removing temp file: {e}")
+                
+                return False
             
-            # Отправляем сообщение пользователю
-            error_message = await message.answer(
-                "Your voice message is too long. Please record a message that is no longer than 59 seconds."
-            )
+            # Сохраняем сообщение пользователя в БД
+            with SessionLocal() as session:
+                new_message = DBMessage(
+                    user_id=message.chat.id,
+                    message_id=message.message_id
+                )
+                session.add(new_message)
+                session.commit()
+            
+            return True
+            
+        except Exception as e:
+            logger.error(f"Error processing voice message: {e}")
+            error_message = await message.answer("Error processing voice message. Please try again.")
             
             # Сохраняем сообщение об ошибке в БД
             with SessionLocal() as session:
@@ -75,68 +86,14 @@ async def handle_voice(message: types.Message, state: FSMContext = None):
                 session.add(bot_message)
                 session.commit()
             
-            # Ждем 2 секунды и удаляем сообщение об ошибке
-            await asyncio.sleep(2)
-            try:
-                await error_message.delete()
-                # Удаляем запись из БД
-                with SessionLocal() as session:
-                    session.query(DBMessage).filter(
-                        DBMessage.user_id == message.chat.id,
-                        DBMessage.message_id == error_message.message_id
-                    ).delete()
-                    session.commit()
-                logger.info(f"Удалено сообщение об ошибке: {error_message.message_id}")
-            except Exception as e:
-                logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
-            
             return False
-        
-        # Сохраняем сообщение пользователя в БД
-        with SessionLocal() as session:
-            new_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=message.message_id
-            )
-            session.add(new_message)
-            session.commit()
-        
-        # Удаляем голосовое сообщение пользователя из чата после успешной обработки
-        try:
-            await message.delete()
-            logger.info(f"Удалено голосовое сообщение пользователя после обработки: {message.message_id}")
-        except Exception as e:
-            logger.error(f"Ошибка при удалении голосового сообщения пользователя: {e}")
-        
-        # Удаляем предыдущее сообщение бота с инструкцией
-        try:
-            # Получаем последнее сообщение бота из базы данных
-            with SessionLocal() as session:
-                # Находим последнее сообщение бота перед голосовым сообщением пользователя
-                last_bot_message = session.query(DBMessage).filter(
-                    DBMessage.user_id == message.chat.id,
-                    DBMessage.message_id < message.message_id  # Сообщения до текущего
-                ).order_by(DBMessage.message_id.desc()).first()
-                
-                if last_bot_message:
-                    # Удаляем сообщение из чата
-                    await message.bot.delete_message(
-                        chat_id=message.chat.id,
-                        message_id=last_bot_message.message_id
-                    )
-                    
-                    # Удаляем запись из БД
-                    session.delete(last_bot_message)
-                    session.commit()
-                    
-                    logger.info(f"Удалено предыдущее сообщение бота с инструкцией: {last_bot_message.message_id}")
-        except Exception as e:
-            logger.error(f"Ошибка при удалении предыдущего сообщения бота: {e}")
-        
-        logger.info(f"Голосовое сообщение сохранено: {file_path}, длительность: {duration} секунд")
-        return True
-        
-    except Exception as e:
-        logger.error(f"Ошибка при обработке голосового сообщения: {e}")
-        await message.answer("An error occurred while processing your voice message.")
-        return False 
+        finally:
+            # Всегда пытаемся удалить временный файл
+            try:
+                if os.path.exists(file_path):
+                    os.remove(file_path)
+            except Exception as e:
+                logger.error(f"Error removing temp file: {e}")
+
+def register_voice_handlers(dp):
+    dp.include_router(router) 
