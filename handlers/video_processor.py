@@ -5,11 +5,12 @@ from moviepy.video.VideoClip import ImageClip
 from moviepy.video.compositing.CompositeVideoClip import CompositeVideoClip
 import logging
 from aiogram.types import FSInputFile
-from db.users_db import SessionLocal, Message as DBMessage
+from db.users_db import SessionLocal, Message as DBMessage, User
 from utils.message_cleaner import clean_messages
 from aiogram.fsm.context import FSMContext
 import asyncio
 import tempfile
+import shutil
 from moviepy.editor import VideoFileClip, AudioFileClip, CompositeVideoClip
 
 logger = logging.getLogger(__name__)
@@ -26,25 +27,85 @@ for dir_path in [PICTURES_DIR, VOICES_DIR, OUTPUT_DIR]:
     os.makedirs(dir_path, exist_ok=True)
 
 async def process_video(image_path: str, voice_path: str, output_path: str):
-    """Упрощенный метод создания видео для диагностики"""
+    """Создаёт видео из изображения и аудио"""
     try:
-        logger.info(f"Имитация создания видео: image={image_path}, voice={voice_path}, output={output_path}")
+        logger.info(f"Начинаю создание видео: image={image_path}, voice={voice_path}, output={output_path}")
+        
+        # Проверяем существование файлов
+        if not os.path.exists(image_path):
+            logger.error(f"Файл изображения не найден: {image_path}")
+            return False
+        
+        if not os.path.exists(voice_path):
+            logger.error(f"Аудиофайл не найден: {voice_path}")
+            return False
         
         # Создаем временную директорию для выходных файлов
         temp_dir = os.path.join(tempfile.gettempdir(), 'output')
         os.makedirs(temp_dir, exist_ok=True)
-        logger.info(f"Создана временная директория: {temp_dir}")
+        logger.info(f"Создана/проверена временная директория: {temp_dir}")
         
-        # В упрощенном режиме просто создаем пустой файл
-        with open(output_path, 'w') as f:
-            f.write("Test video file")
+        # Создаем временный файл для выходного видео
+        temp_output = os.path.join(temp_dir, f"temp_output.mp4")
+        logger.info(f"Временный файл видео: {temp_output}")
+        
+        # Открываем изображение и аудио
+        try:
+            logger.info(f"Загружаю аудио: {voice_path}")
+            audio = AudioFileClip(voice_path)
+            logger.info(f"Аудио длительностью {audio.duration} сек загружено")
             
-        logger.info(f"Создан тестовый файл видео: {output_path}")
-        return True
+            logger.info(f"Загружаю изображение: {image_path}")
+            image = ImageClip(image_path)
+            logger.info(f"Изображение размером {image.size} загружено")
+            
+            # Устанавливаем длительность видео равной длительности аудио
+            logger.info("Устанавливаю длительность видео")
+            video = image.set_duration(audio.duration)
+            
+            # Добавляем аудио к видео
+            logger.info("Добавляю аудио к видео")
+            final_video = video.set_audio(audio)
+            
+            # Записываем результат
+            logger.info(f"Создаю видеофайл: {temp_output}")
+            final_video.write_videofile(
+                temp_output,
+                fps=1,
+                codec='libx264',
+                audio_codec='aac',
+                temp_audiofile='temp-audio.m4a',
+                remove_temp=True,
+                logger=None  # Отключаем вывод moviepy
+            )
+            logger.info(f"Видеофайл создан: {temp_output}")
+            
+            # Копируем результат в нужную директорию
+            logger.info(f"Копирую из {temp_output} в {output_path}")
+            shutil.copy2(temp_output, output_path)
+            logger.info(f"Файл скопирован в {output_path}")
+            
+            # Закрываем клипы
+            audio.close()
+            video.close()
+            final_video.close()
+            
+            return True
+        except Exception as e:
+            logger.error(f"Ошибка при создании видео: {e}")
+            return False
         
     except Exception as e:
-        logger.error(f"Error creating video: {e}")
+        logger.error(f"Ошибка при создании видео: {e}")
         return False
+    finally:
+        # Удаляем временные файлы
+        try:
+            if os.path.exists(temp_output):
+                logger.info(f"Удаляем временный файл: {temp_output}")
+                os.remove(temp_output)
+        except Exception as e:
+            logger.error(f"Ошибка при удалении временных файлов: {e}")
 
 @router.message(F.text == "/create_video")
 async def create_video(message: types.Message):

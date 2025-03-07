@@ -21,27 +21,50 @@ os.makedirs(PICTURES_DIR, exist_ok=True)
 os.makedirs(VOICES_DIR, exist_ok=True)
 
 def resize_to_square(image_path: str, size: int = 640):
-    """Преобразует изображение в квадрат нужного размера"""
-    with Image.open(image_path) as img:
-        # Определяем размеры для обрезки
-        width, height = img.size
-        new_size = min(width, height)
+    """Открывает изображение, делает его квадратным и масштабирует до указанного размера"""
+    try:
+        # Открываем изображение
+        img = Image.open(image_path)
         
-        # Вычисляем координаты для центральной обрезки
-        left = (width - new_size) // 2
-        top = (height - new_size) // 2
-        right = left + new_size
-        bottom = top + new_size
+        # Проверяем размеры
+        logger.info(f"Оригинальный размер изображения: {img.width}x{img.height}")
+        if img.width < 100 or img.height < 100:
+            logger.warning(f"Изображение слишком маленькое: {img.width}x{img.height}")
+            return False
+            
+        # Находим минимальную сторону
+        min_side = min(img.width, img.height)
         
-        # Обрезаем изображение до квадрата и изменяем размер
-        img = img.crop((left, top, right, bottom))
-        img = img.resize((size, size), Image.Resampling.LANCZOS)
+        # Вычисляем координаты для обрезки
+        left = (img.width - min_side) // 2
+        top = (img.height - min_side) // 2
+        right = left + min_side
+        bottom = top + min_side
         
-        # Сохраняем обработанное изображение
-        img.save(image_path, quality=95)
+        # Обрезаем изображение до квадрата
+        img_cropped = img.crop((left, top, right, bottom))
+        logger.info(f"Обрезанный размер изображения: {img_cropped.width}x{img_cropped.height}")
+        
+        # Масштабируем до нужного размера
+        img_resized = img_cropped.resize((size, size), Image.LANCZOS)
+        logger.info(f"Итоговый размер изображения: {img_resized.width}x{img_resized.height}")
+        
+        # Сохраняем результат
+        img_resized.save(image_path, quality=95)
+        logger.info(f"Изображение сохранено в: {image_path}")
+        
+        # Закрываем изображения
+        img.close()
+        img_cropped.close()
+        img_resized.close()
+        
+        return True
+    except Exception as e:
+        logger.error(f"Ошибка при обработке изображения: {e}")
+        return False
 
 async def handle_photo(message: types.Message, state: FSMContext = None):
-    """Упрощенный обработчик фотографий для диагностики"""
+    """Обработчик фотографий"""
     try:
         logger.info("Начинаю обработку фотографии")
         
@@ -58,7 +81,54 @@ async def handle_photo(message: types.Message, state: FSMContext = None):
         # Создаем временную директорию для фотографий
         temp_dir = os.path.join(tempfile.gettempdir(), 'pictures')
         os.makedirs(temp_dir, exist_ok=True)
-        logger.info(f"Создана временная директория: {temp_dir}")
+        logger.info(f"Создана/проверена временная директория: {temp_dir}")
+        
+        # Создаем имя файла для пользователя
+        user_id = message.from_user.id
+        file_path = os.path.join(temp_dir, f"{user_id}.jpg")
+        logger.info(f"Путь к файлу: {file_path}")
+        
+        # Скачиваем фото
+        try:
+            await photo.download(destination_file=file_path)
+            logger.info(f"Фото успешно скачано: {file_path}")
+        except Exception as e:
+            logger.error(f"Ошибка при скачивании фото: {e}")
+            error_message = await message.answer(f"Error downloading photo: {str(e)}")
+            with SessionLocal() as session:
+                bot_message = DBMessage(
+                    user_id=message.chat.id,
+                    message_id=error_message.message_id
+                )
+                session.add(bot_message)
+                session.commit()
+            return False
+        
+        # Проверяем, что файл существует
+        if not os.path.exists(file_path):
+            logger.error(f"Файл не существует после скачивания: {file_path}")
+            error_message = await message.answer("Error: Photo file not created.")
+            with SessionLocal() as session:
+                bot_message = DBMessage(
+                    user_id=message.chat.id,
+                    message_id=error_message.message_id
+                )
+                session.add(bot_message)
+                session.commit()
+            return False
+        
+        # Преобразуем изображение
+        if not resize_to_square(file_path):
+            logger.error(f"Ошибка при обработке изображения")
+            error_message = await message.answer("Error processing image. Please send a larger image.")
+            with SessionLocal() as session:
+                bot_message = DBMessage(
+                    user_id=message.chat.id,
+                    message_id=error_message.message_id
+                )
+                session.add(bot_message)
+                session.commit()
+            return False
         
         # Сохраняем сообщение пользователя в БД
         with SessionLocal() as session:
@@ -70,9 +140,7 @@ async def handle_photo(message: types.Message, state: FSMContext = None):
             session.commit()
             logger.info("Сообщение сохранено в БД")
         
-        # Пока пропускаем обработку файла
-        # Это будем добавлять постепенно после выявления проблемы
-        
+        logger.info("Фото успешно обработано")
         return True
         
     except Exception as e:
