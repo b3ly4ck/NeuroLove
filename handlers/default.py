@@ -324,9 +324,60 @@ async def media_handler(message: types.Message, state: FSMContext):
         else:
             logger.warning("Фото не было обработано успешно")
     
+    elif message.video_note:
+        # Сохраняем ID оригинального видеосообщения пользователя
+        user_video_message_id = message.message_id
+        logger.info(f"Получено видеосообщение от пользователя с ID: {user_video_message_id}")
+        
+        # Сохраняем данные о видео
+        await state.update_data(
+            media_type="video_note", 
+            media_file_id=message.video_note.file_id,
+            user_video_message_id=user_video_message_id  # Сохраняем ID оригинального сообщения
+        )
+        
+        # Пытаемся удалить оригинальное видеосообщение пользователя
+        try:
+            await message.delete()
+            logger.info(f"Удалено оригинальное видеосообщение пользователя с ID: {user_video_message_id}")
+        except Exception as e:
+            logger.error(f"Ошибка при удалении оригинального видеосообщения: {e}")
+        
+        # Продолжаем обработку
+        await show_completion(message, state, "video_note", message.video_note.file_id)
+        return
+    
     elif message.text:
         # Сбрасываем состояние если это текстовое сообщение
         error_message = await message.answer("Please send a voice message or photo as directed.")
+        
+        # Сохраняем сообщение об ошибке в БД
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=error_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
+        
+        # Ждем 2 секунды и удаляем сообщение об ошибке
+        await asyncio.sleep(2)
+        try:
+            await error_message.delete()
+            # Удаляем запись из БД
+            with SessionLocal() as session:
+                session.query(DBMessage).filter(
+                    DBMessage.user_id == message.chat.id,
+                    DBMessage.message_id == error_message.message_id
+                ).delete()
+                session.commit()
+        except Exception as e:
+            logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
+    else:
+        # Отправляем сообщение об ошибке
+        error_message = await message.answer(
+            "Please send either a voice message, a photo, or a circle video."
+        )
         
         # Сохраняем сообщение об ошибке в БД
         with SessionLocal() as session:
