@@ -31,14 +31,30 @@ async def process_video(image_path: str, voice_path: str, output_path: str):
     try:
         logger.info(f"Начинаю создание видео: image={image_path}, voice={voice_path}, output={output_path}")
         
-        # Проверяем существование файлов
+        # Проверяем существование файлов и их размеры
         if not os.path.exists(image_path):
             logger.error(f"Файл изображения не найден: {image_path}")
             return False
+        else:
+            image_size = os.path.getsize(image_path)
+            logger.info(f"Файл изображения найден, размер: {image_size} байт")
+            
+            # Проверка что файл не пустой
+            if image_size == 0:
+                logger.error(f"Файл изображения пустой: {image_path}")
+                return False
         
         if not os.path.exists(voice_path):
             logger.error(f"Аудиофайл не найден: {voice_path}")
             return False
+        else:
+            voice_size = os.path.getsize(voice_path)
+            logger.info(f"Аудиофайл найден, размер: {voice_size} байт")
+            
+            # Проверка что файл не пустой
+            if voice_size == 0:
+                logger.error(f"Аудиофайл пустой: {voice_path}")
+                return False
         
         # Создаем временную директорию для выходных файлов
         temp_dir = os.path.join(tempfile.gettempdir(), 'output')
@@ -46,7 +62,7 @@ async def process_video(image_path: str, voice_path: str, output_path: str):
         logger.info(f"Создана/проверена временная директория: {temp_dir}")
         
         # Создаем временный файл для выходного видео
-        temp_output = os.path.join(temp_dir, f"temp_output.mp4")
+        temp_output = os.path.join(temp_dir, f"temp_output_{os.path.basename(output_path)}")
         logger.info(f"Временный файл видео: {temp_output}")
         
         # Открываем изображение и аудио
@@ -76,14 +92,21 @@ async def process_video(image_path: str, voice_path: str, output_path: str):
                 audio_codec='aac',
                 temp_audiofile='temp-audio.m4a',
                 remove_temp=True,
+                verbose=False,
                 logger=None  # Отключаем вывод moviepy
             )
-            logger.info(f"Видеофайл создан: {temp_output}")
+            logger.info(f"Видеофайл создан: {temp_output}, размер: {os.path.getsize(temp_output)} байт")
             
             # Копируем результат в нужную директорию
             logger.info(f"Копирую из {temp_output} в {output_path}")
             shutil.copy2(temp_output, output_path)
-            logger.info(f"Файл скопирован в {output_path}")
+            
+            if os.path.exists(output_path):
+                output_size = os.path.getsize(output_path)
+                logger.info(f"Файл скопирован в {output_path}, размер: {output_size} байт")
+            else:
+                logger.error(f"Ошибка: файл не скопирован в {output_path}")
+                return False
             
             # Закрываем клипы
             audio.close()
@@ -101,7 +124,7 @@ async def process_video(image_path: str, voice_path: str, output_path: str):
     finally:
         # Удаляем временные файлы
         try:
-            if os.path.exists(temp_output):
+            if 'temp_output' in locals() and os.path.exists(temp_output):
                 logger.info(f"Удаляем временный файл: {temp_output}")
                 os.remove(temp_output)
         except Exception as e:

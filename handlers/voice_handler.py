@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 router = Router()
 
 async def handle_voice(message: types.Message, state: FSMContext = None):
-    """Упрощенный обработчик голосовых сообщений для диагностики"""
+    """Обработчик голосовых сообщений"""
     try:
         logger.info("Начинаю обработку голосового сообщения")
         
@@ -23,12 +23,53 @@ async def handle_voice(message: types.Message, state: FSMContext = None):
             return False
         
         # Выводим информацию о голосовом сообщении
-        logger.info(f"Получено голосовое сообщение: ID={message.voice.file_id}, Duration={message.voice.duration} сек")
+        voice = message.voice
+        logger.info(f"Получено голосовое сообщение: ID={voice.file_id}, Duration={voice.duration} сек")
         
         # Создаем временную директорию для голосовых сообщений
         temp_dir = os.path.join(tempfile.gettempdir(), 'voices')
         os.makedirs(temp_dir, exist_ok=True)
-        logger.info(f"Создана временная директория: {temp_dir}")
+        logger.info(f"Создана/проверена временная директория: {temp_dir}")
+        
+        # Создаем путь к файлу для конкретного пользователя
+        user_id = message.from_user.id
+        file_path = os.path.join(temp_dir, f"{user_id}.ogg")
+        logger.info(f"Путь для сохранения голосового сообщения: {file_path}")
+        
+        # Скачиваем голосовое сообщение
+        try:
+            file = await message.bot.get_file(voice.file_id)
+            logger.info(f"Получен файл: {file.file_id}")
+            await message.bot.download_file(file.file_path, file_path)
+            logger.info(f"Голосовое сообщение скачано в {file_path}")
+            
+            # Проверяем, что файл действительно создан
+            if os.path.exists(file_path):
+                logger.info(f"Файл успешно создан, размер: {os.path.getsize(file_path)} байт")
+            else:
+                logger.error(f"Файл не создан после скачивания")
+                await message.answer("Error: Could not save the voice message. Please try again.")
+                return False
+        except Exception as e:
+            logger.error(f"Ошибка при скачивании голосового сообщения: {e}")
+            await message.answer(f"Error downloading voice message: {str(e)}")
+            return False
+        
+        # Проверяем длительность голосового сообщения
+        try:
+            from moviepy.audio.io.AudioFileClip import AudioFileClip
+            audio = AudioFileClip(file_path)
+            duration = audio.duration
+            audio.close()
+            logger.info(f"Длительность голосового сообщения: {duration} сек")
+            
+            if duration > 59:
+                logger.warning(f"Голосовое сообщение слишком длинное: {duration} сек")
+                await message.answer("Voice message is too long. Please record a message shorter than 59 seconds.")
+                return False
+        except Exception as e:
+            logger.error(f"Ошибка при проверке длительности: {e}")
+            # Продолжаем без проверки длительности
         
         # Сохраняем сообщение пользователя в БД
         with SessionLocal() as session:
@@ -40,9 +81,7 @@ async def handle_voice(message: types.Message, state: FSMContext = None):
             session.commit()
             logger.info("Сообщение сохранено в БД")
         
-        # Пока пропускаем проверку длительности и обработку файла
-        # Это будем добавлять постепенно после выявления проблемы
-        
+        logger.info("Голосовое сообщение успешно обработано")
         return True
         
     except Exception as e:

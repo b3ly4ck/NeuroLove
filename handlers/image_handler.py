@@ -83,52 +83,53 @@ async def handle_photo(message: types.Message, state: FSMContext = None):
         os.makedirs(temp_dir, exist_ok=True)
         logger.info(f"Создана/проверена временная директория: {temp_dir}")
         
-        # Создаем имя файла для пользователя
+        # Создаем путь к файлу для конкретного пользователя
         user_id = message.from_user.id
         file_path = os.path.join(temp_dir, f"{user_id}.jpg")
-        logger.info(f"Путь к файлу: {file_path}")
+        logger.info(f"Путь для сохранения фото: {file_path}")
         
         # Скачиваем фото
         try:
-            await photo.download(destination_file=file_path)
-            logger.info(f"Фото успешно скачано: {file_path}")
+            file = await message.bot.get_file(photo.file_id)
+            logger.info(f"Получен файл: {file.file_id}")
+            await message.bot.download_file(file.file_path, file_path)
+            logger.info(f"Фото скачано в {file_path}")
+            
+            # Проверяем, что файл действительно создан
+            if os.path.exists(file_path):
+                logger.info(f"Файл успешно создан, размер: {os.path.getsize(file_path)} байт")
+            else:
+                logger.error(f"Файл не создан после скачивания")
+                await message.answer("Error: Could not save the photo. Please try again.")
+                return False
         except Exception as e:
             logger.error(f"Ошибка при скачивании фото: {e}")
-            error_message = await message.answer(f"Error downloading photo: {str(e)}")
-            with SessionLocal() as session:
-                bot_message = DBMessage(
-                    user_id=message.chat.id,
-                    message_id=error_message.message_id
-                )
-                session.add(bot_message)
-                session.commit()
+            await message.answer(f"Error downloading photo: {str(e)}")
             return False
         
-        # Проверяем, что файл существует
+        # Обрабатываем фото (меняем размер)
+        try:
+            if not resize_to_square(file_path):
+                logger.error("Ошибка при изменении размера фото")
+                await message.answer("Error processing image. Please send a clearer photo.")
+                return False
+        except Exception as e:
+            logger.error(f"Ошибка при обработке фото: {e}")
+            await message.answer(f"Error processing photo: {str(e)}")
+            return False
+        
+        # Проверяем, что файл все еще существует после обработки
         if not os.path.exists(file_path):
-            logger.error(f"Файл не существует после скачивания: {file_path}")
-            error_message = await message.answer("Error: Photo file not created.")
-            with SessionLocal() as session:
-                bot_message = DBMessage(
-                    user_id=message.chat.id,
-                    message_id=error_message.message_id
-                )
-                session.add(bot_message)
-                session.commit()
+            logger.error(f"Файл не найден после обработки: {file_path}")
+            await message.answer("Error: Photo file was lost during processing. Please try again.")
             return False
         
-        # Преобразуем изображение
-        if not resize_to_square(file_path):
-            logger.error(f"Ошибка при обработке изображения")
-            error_message = await message.answer("Error processing image. Please send a larger image.")
-            with SessionLocal() as session:
-                bot_message = DBMessage(
-                    user_id=message.chat.id,
-                    message_id=error_message.message_id
-                )
-                session.add(bot_message)
-                session.commit()
-            return False
+        # Логируем информацию о готовом файле
+        try:
+            file_size = os.path.getsize(file_path)
+            logger.info(f"Обработанный файл: {file_path}, размер: {file_size} байт")
+        except Exception as e:
+            logger.error(f"Не удалось получить информацию о файле: {e}")
         
         # Сохраняем сообщение пользователя в БД
         with SessionLocal() as session:
