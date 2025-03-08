@@ -240,7 +240,7 @@ async def handle_video_note(message: types.Message, state: FSMContext = None):
             current_state = await state.get_state()
         
         # Если пользователь находится в процессе регистрации, не удаляем видеосообщение
-        if current_state in ["UserForm:media", "UserForm:voice", "UserForm:photo"]:
+        if current_state in ["UserForm:media", "UserForm:photo"]:
             logger.info(f"Пользователь {message.from_user.id} в процессе регистрации, пропускаем удаление видео")
             return
         

@@ -297,33 +297,6 @@ async def media_handler(message: types.Message, state: FSMContext):
         else:
             logger.warning("Голосовое сообщение не было обработано успешно")
     
-    elif message.photo:
-        # Используем существующий обработчик фотографий
-        logger.info("Получено фото в media_handler")
-        photo_processed = await handle_photo(message)
-        
-        if photo_processed:
-            logger.info("Фото успешно обработано")
-            await state.update_data(photo_file_id=message.photo[-1].file_id)
-            
-            # Очищаем старые сообщения
-            await clean_messages(message.bot, message.chat.id, message.message_id)
-            
-            # Просим пользователя отправить голосовое сообщение
-            sent_message = await message.answer("Great! Now please send me a voice message to create your profile video.")
-            with SessionLocal() as session:
-                bot_message = DBMessage(
-                    user_id=message.chat.id,
-                    message_id=sent_message.message_id
-                )
-                session.add(bot_message)
-                session.commit()
-            
-            # Переходим к состоянию ожидания голосового сообщения
-            await state.set_state(UserForm.voice)
-        else:
-            logger.warning("Фото не было обработано успешно")
-    
     elif message.video_note:
         # Сохраняем ID оригинального видеосообщения пользователя
         user_video_message_id = message.message_id
