@@ -5,7 +5,7 @@ import os
 import sys
 
 # Конфигурация бота
-TOKEN = "7773870745:AAE4EozXJ3FH3lhNeZZC1KSujlQGRsv3QhA"
+TOKEN = "7773870745:AAH4ONPEtYAAaegOZFbBZEYEZci977S8aIY"
 
 # Инициализация бота и диспетчера
 bot = Bot(token=TOKEN)
