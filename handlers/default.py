@@ -322,7 +322,7 @@ async def media_handler(message: types.Message, state: FSMContext):
     
     elif message.text:
         # Сбрасываем состояние если это текстовое сообщение
-        error_message = await message.answer("Please send a voice message or photo as directed.")
+        error_message = await message.answer("Please send a voice message or a circle video.")
         
         # Сохраняем сообщение об ошибке в БД
         with SessionLocal() as session:
@@ -332,6 +332,13 @@ async def media_handler(message: types.Message, state: FSMContext):
             )
             session.add(bot_message)
             session.commit()
+        
+        # Удаляем сообщение пользователя
+        try:
+            await message.delete()
+            logger.info(f"Удалено текстовое сообщение пользователя: {message.message_id}")
+        except Exception as e:
+            logger.error(f"Ошибка при удалении текстового сообщения: {e}")
         
         # Ждем 2 секунды и удаляем сообщение об ошибке
         await asyncio.sleep(2)
@@ -349,7 +356,7 @@ async def media_handler(message: types.Message, state: FSMContext):
     else:
         # Отправляем сообщение об ошибке
         error_message = await message.answer(
-            "Please send either a voice message, a photo, or a circle video."
+            "Please send either a voice message or a circle video."
         )
         
         # Сохраняем сообщение об ошибке в БД
@@ -360,6 +367,13 @@ async def media_handler(message: types.Message, state: FSMContext):
             )
             session.add(bot_message)
             session.commit()
+        
+        # Удаляем сообщение пользователя
+        try:
+            await message.delete()
+            logger.info(f"Удалено сообщение пользователя: {message.message_id}")
+        except Exception as e:
+            logger.error(f"Ошибка при удалении сообщения пользователя: {e}")
         
         # Ждем 2 секунды и удаляем сообщение об ошибке
         await asyncio.sleep(2)
