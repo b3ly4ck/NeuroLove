@@ -24,23 +24,8 @@ async def check_user_exists(user_id: int) -> bool:
 @router.message(F.text == "/start")
 async def check_registration(message: types.Message, state: FSMContext):
     """Обработчик команды /start для проверки регистрации пользователя"""
-    # Проверяем, существует ли пользователь
-    is_registered = await check_user_exists(message.from_user.id)
-    
-    # Если пользователь новый (не зарегистрирован), отправляем приветственное сообщение
-    if not is_registered:
-        # Отправляем приветственное сообщение "You are welcome"
-        # Это сообщение НЕ сохраняем в БД и НЕ удаляем в дальнейшем
-        await message.answer("You are welcome")
-    
-    # Пытаемся удалить текущее сообщение с командой /start
-    try:
-        await message.delete()
-    except Exception as e:
-        logger.error(f"Ошибка при удалении сообщения с командой /start: {e}")
-    
-    # Удаляем предыдущие сообщения (кроме приветственного "You are welcome")
-    await clean_messages(message.bot, message.chat.id, None)
+    # Удаляем предыдущие сообщения (кроме команды /start)
+    await clean_messages(message.bot, message.chat.id, message.message_id)
     
     # Проверяем наличие username
     if not message.from_user.username:
@@ -64,6 +49,9 @@ async def check_registration(message: types.Message, state: FSMContext):
         
         # Не продолжаем регистрацию
         return
+    
+    # Проверяем, существует ли пользователь
+    is_registered = await check_user_exists(message.from_user.id)
     
     # Если пользователь существует, показываем приветствие
     if is_registered:

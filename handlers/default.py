@@ -66,17 +66,8 @@ edit_profile_keyboard = types.InlineKeyboardMarkup(
 @router.message(Command("start"))
 async def start_command_handler(message: types.Message, state: FSMContext):
     """Обработчик команды /start"""
-    # Очищаем старые сообщения
+    # Очищаем старые сообщения (кроме команды /start)
     await clean_messages(message.bot, message.chat.id, message.message_id)
-    
-    # Сохраняем сообщение пользователя
-    with SessionLocal() as session:
-        new_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=message.message_id
-        )
-        session.add(new_message)
-        session.commit()
     
     # Проверяем наличие username
     if not message.from_user.username:
