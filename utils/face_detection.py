@@ -28,7 +28,7 @@ def detect_face_in_image(image_path):
         logger.info(f"Размер файла изображения: {file_size} байт")
         
         # Load Haar Cascade classifier for face detection
-        cascade_path = cv2.data.haarcascades + 'haarcascade_frontalface_default.xml'
+        cascade_path = 'haarcascade_frontalface_default.xml'
         logger.info(f"Путь к каскаду Хаара: {cascade_path}")
         
         if not os.path.exists(cascade_path):
@@ -56,17 +56,14 @@ def detect_face_in_image(image_path):
         logger.info("Начинаю поиск лиц на изображении...")
         faces = face_cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(30, 30))
         
-        # Check if faces were detected
-        face_detected = len(faces) > 0
-        
-        if face_detected:
+        if len(faces) > 0:
             logger.info(f"ЛИЦО ОБНАРУЖЕНО! Найдено лиц: {len(faces)}")
             for i, (x, y, w, h) in enumerate(faces):
                 logger.info(f"Лицо #{i+1}: позиция=({x},{y}), размер={w}x{h}")
+            return True, len(faces)
         else:
             logger.warning(f"ЛИЦО НЕ ОБНАРУЖЕНО на изображении {image_path}")
-        
-        return face_detected, len(faces)
+            return False, 0
     
     except Exception as e:
         logger.error(f"Ошибка при обнаружении лица: {e}")
@@ -96,7 +93,7 @@ def detect_faces_in_video(video_path, check_interval=5):
         logger.info(f"Размер видео файла: {file_size} байт")
         
         # Load Haar Cascade classifier
-        cascade_path = cv2.data.haarcascades + 'haarcascade_frontalface_default.xml'
+        cascade_path = 'haarcascade_frontalface_default.xml'
         logger.info(f"Путь к каскаду Хаара: {cascade_path}")
         
         if not os.path.exists(cascade_path):
@@ -151,7 +148,6 @@ def detect_faces_in_video(video_path, check_interval=5):
             # Detect faces
             faces = face_cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(30, 30))
             
-            # Check if faces were detected at this interval
             face_detected = len(faces) > 0
             intervals.append((t, face_detected))
             
@@ -167,9 +163,9 @@ def detect_faces_in_video(video_path, check_interval=5):
         cap.release()
         
         if all_intervals_have_faces:
-            logger.info("РЕЗУЛЬТАТ: Лицо обнаружено на всех проверенных интервалах видео")
+            logger.info(f"РЕЗУЛЬТАТ: Лицо обнаружено на всех проверенных интервалах видео")
         else:
-            logger.warning("РЕЗУЛЬТАТ: Лицо отсутствует на некоторых интервалах видео")
+            logger.warning(f"РЕЗУЛЬТАТ: Лицо отсутствует на некоторых интервалах видео")
             
         return all_intervals_have_faces, intervals
     except Exception as e:

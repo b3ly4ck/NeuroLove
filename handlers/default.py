@@ -286,16 +286,48 @@ async def media_handler(message: types.Message, state: FSMContext):
         logger.info("Получено голосовое сообщение в media_handler")
         voice_processed = await handle_voice(message)
         
-        # Проверяем результат обработки голосового сообщения
         if voice_processed:
-            logger.info("Голосовое сообщение успешно обработано")
-            await state.update_data(voice_file_id=message.voice.file_id)
+            # Получаем данные состояния для проверки
+            data = await state.get_data()
+            current_state = await state.get_state()
+            logger.info(f"Текущее состояние при обработке голоса: {current_state}, Данные состояния: {data}")
             
-            # Очищаем старые сообщения
-            await clean_messages(message.bot, message.chat.id, message.message_id)
+            # Сохраняем информацию о файле в состоянии
+            await state.update_data(
+                media_type="voice",
+                media_file_id=message.voice.file_id
+            )
+            logger.info(f"Информация о голосовом сообщении добавлена в состояние")
             
-            # Просим пользователя отправить фото
-            sent_message = await message.answer("Great! Now please send me a photo to create your profile video.")
+            # Проверяем наличие всех необходимых данных для создания профиля
+            if 'name' not in data or 'gender' not in data:
+                logger.warning(f"Недостаточно данных для создания профиля: {data}")
+                missing_fields = []
+                if 'name' not in data:
+                    missing_fields.append("имя")
+                if 'gender' not in data:
+                    missing_fields.append("пол")
+                
+                missing_fields_str = ", ".join(missing_fields)
+                warning_message = f"Для завершения регистрации не хватает информации: {missing_fields_str}."
+                
+                await message.answer(warning_message + " Пожалуйста, пройдите регистрацию заново.")
+                
+                # Возвращаемся к вопросу о возрасте и продолжаем стандартный поток
+                await state.set_state(UserForm.is_adult)
+                await show_age_confirmation(message, state)
+                return
+            
+            # Если все данные есть, показываем сообщение об успешном создании профиля
+            logger.info(f"Создаем профиль с данными: {data}")
+            
+            # Вместо завершения регистрации переходим к шагу добавления фото
+            await state.set_state(UserForm.photo)
+            sent_message = await message.answer(
+                "Great! Voice message received. Now, please send your photo to complete the registration."
+            )
+            
+            # Сохраняем сообщение бота
             with SessionLocal() as session:
                 bot_message = DBMessage(
                     user_id=message.chat.id,
@@ -304,33 +336,171 @@ async def media_handler(message: types.Message, state: FSMContext):
                 session.add(bot_message)
                 session.commit()
             
-            # Переходим к состоянию ожидания фото
-            await state.set_state(UserForm.photo)
+            return
         else:
-            logger.warning("Голосовое сообщение не было обработано успешно")
-    
+            # Если обработка голосового сообщения не удалась
+            error_message = await message.answer("Error processing voice message. Please try again.")
+            
+            # Сохраняем сообщение об ошибке в БД
+            with SessionLocal() as session:
+                bot_message = DBMessage(
+                    user_id=message.chat.id,
+                    message_id=error_message.message_id
+                )
+                session.add(bot_message)
+                session.commit()
+            return
     elif message.video_note:
-        # Сохраняем ID оригинального видеосообщения пользователя
-        user_video_message_id = message.message_id
-        logger.info(f"Получено видеосообщение от пользователя с ID: {user_video_message_id}")
+        # Обработка видеокружка
+        logger.info(f"Получен видеокружок от пользователя {message.from_user.id}")
         
-        # Сохраняем данные о видео
-        await state.update_data(
-            media_type="video_note", 
-            media_file_id=message.video_note.file_id,
-            user_video_message_id=user_video_message_id  # Сохраняем ID оригинального сообщения
-        )
+        # Получаем текущее состояние для логирования
+        current_state = await state.get_state()
+        logger.info(f"Текущее состояние при получении видеокружка: {current_state}")
         
-        # Пытаемся удалить оригинальное видеосообщение пользователя
+        # Проверяем, находится ли пользователь в правильном состоянии
+        if current_state != UserForm.media.state:
+            logger.warning(f"Видеокружок получен в неожиданном состоянии: {current_state}")
+            unexpected_state_message = await message.answer(
+                "Видеокружок получен в неожиданном состоянии. "
+                "Продолжаем процесс регистрации."
+            )
+            with SessionLocal() as session:
+                bot_message = DBMessage(
+                    user_id=message.chat.id,
+                    message_id=unexpected_state_message.message_id
+                )
+                session.add(bot_message)
+                session.commit()
+        
+        # Создаем временные директории
+        TEMP_DIR = tempfile.gettempdir()
+        VIDEO_DIR = os.path.join(TEMP_DIR, 'videos')
+        os.makedirs(VIDEO_DIR, exist_ok=True)
+        logger.info(f"Создана/проверена временная директория: {VIDEO_DIR}")
+        
+        # Скачиваем видео
         try:
-            await message.delete()
-            logger.info(f"Удалено оригинальное видеосообщение пользователя с ID: {user_video_message_id}")
+            video_note = message.video_note
+            logger.info(f"Получен видеокружок: ID={video_note.file_id}, Duration={video_note.duration} сек")
+            
+            file = await message.bot.get_file(video_note.file_id)
+            logger.info(f"Получен файл: {file.file_id}")
+            
+            user_id = message.from_user.id
+            video_path = os.path.join(VIDEO_DIR, f"{user_id}_video_note.mp4")
+            logger.info(f"Путь для сохранения видео: {video_path}")
+            
+            await message.bot.download_file(file.file_path, video_path)
+            logger.info(f"Видеокружок скачан в {video_path}")
+            
+            # Проверяем наличие файла
+            if not os.path.exists(video_path):
+                logger.error(f"Файл не создан после скачивания")
+                await message.answer("Error: Could not save the video. Please try again.")
+                return
+            
+            file_size = os.path.getsize(video_path)
+            logger.info(f"Файл успешно создан, размер: {file_size} байт")
+            
+            # Проверяем наличие лица на видео
+            processing_message = await message.answer("Обрабатываю ваше видео... Пожалуйста, подождите.")
+            logger.info("Начинаю анализ лиц в видео")
+            
+            # Проверяем видео на наличие лица каждые 5 секунд
+            all_intervals_have_faces, intervals = detect_faces_in_video(video_path, check_interval=5)
+            
+            if not all_intervals_have_faces:
+                # Находим интервалы без лица
+                missing_face_intervals = [t for t, has_face in intervals if not has_face]
+                
+                # Собираем сообщение об ошибке
+                if len(missing_face_intervals) == 1:
+                    error_text = f"Ваше лицо не видно в видео на отметке {missing_face_intervals[0]} секунд."
+                else:
+                    timestamps = ", ".join([str(t) for t in missing_face_intervals])
+                    error_text = f"Ваше лицо не видно в видео в следующие моменты: {timestamps} секунд."
+                
+                logger.warning(f"Лицо не обнаружено на видео пользователя {user_id}: {error_text}")
+                error_message = await message.answer(f"Пожалуйста, запишите новое видео, где ваше лицо четко видно на протяжении всего ролика. {error_text}")
+                
+                # Сохраняем сообщение об ошибке в БД
+                with SessionLocal() as session:
+                    bot_message = DBMessage(
+                        user_id=message.chat.id,
+                        message_id=error_message.message_id
+                    )
+                    session.add(bot_message)
+                    session.commit()
+                
+                # Удаляем сообщение о процессе
+                try:
+                    await processing_message.delete()
+                except Exception as e:
+                    logger.error(f"Ошибка при удалении сообщения о процессе: {e}")
+                
+                return
+            
+            logger.info(f"Лицо обнаружено во всех проверенных интервалах видео")
+            
+            # Удаляем сообщение о процессе
+            try:
+                await processing_message.delete()
+            except Exception as e:
+                logger.error(f"Ошибка при удалении сообщения о процессе: {e}")
+            
+            # Получаем текущие данные состояния
+            data = await state.get_data()
+            current_state = await state.get_state()
+            logger.info(f"Текущее состояние: {current_state}, Данные состояния: {data}")
+            
+            # Сохраняем информацию о видео в состоянии в любом случае
+            await state.update_data(
+                media_type="video_note",
+                media_file_id=video_note.file_id,
+                media_file_path=video_path
+            )
+            logger.info(f"Информация о видео добавлена в состояние")
+            
+            # Проверяем состояние и содержимое данных
+            if current_state != UserForm.media.state:
+                logger.warning(f"Неожиданное состояние: {current_state}, ожидалось UserForm.media")
+            
+            # Определяем, нужно ли завершить регистрацию или вернуться к вопросу о возрасте
+            if 'name' not in data or 'gender' not in data:
+                logger.warning(f"Недостаточно данных для создания профиля: {data}")
+                missing_fields = []
+                if 'name' not in data:
+                    missing_fields.append("имя")
+                if 'gender' not in data:
+                    missing_fields.append("пол")
+                
+                missing_fields_str = ", ".join(missing_fields)
+                warning_message = f"Для завершения регистрации не хватает информации: {missing_fields_str}."
+                
+                await message.answer(warning_message + " Пожалуйста, пройдите регистрацию заново.")
+                
+                # Возвращаемся к вопросу о возрасте и продолжаем стандартный поток
+                await state.set_state(UserForm.is_adult)
+                await show_age_confirmation(message, state)
+                return
+            
+            # Если все данные есть, показываем сообщение об успешном создании профиля
+            logger.info(f"Создаем профиль с данными: {data}")
+            await show_completion(message, state, "video_note", video_note.file_id)
+            return
         except Exception as e:
-            logger.error(f"Ошибка при удалении оригинального видеосообщения: {e}")
-        
-        # Продолжаем обработку
-        await show_completion(message, state, "video_note", message.video_note.file_id)
-        return
+            logger.error(f"Ошибка при обработке видеокружка: {e}")
+            error_message = await message.answer(f"Ошибка при обработке видео: {str(e)}")
+            
+            with SessionLocal() as session:
+                bot_message = DBMessage(
+                    user_id=message.chat.id,
+                    message_id=error_message.message_id
+                )
+                session.add(bot_message)
+                session.commit()
+            return
     
     elif message.text:
         # Сбрасываем состояние если это текстовое сообщение
@@ -574,19 +744,33 @@ async def process_photo_and_create_video(message: types.Message, state: FSMConte
             session.commit()
 
 async def show_completion(message: types.Message, state: FSMContext, file_type: str, file_id: str):
+    """
+    Завершает регистрацию пользователя, сохраняет профиль и отправляет подтверждение.
+    
+    Проверяет наличие всех необходимых данных и создает профиль пользователя.
+    Если данные неполные, отправляет сообщение об ошибке и сбрасывает состояние.
+    """
+    # Логируем начало завершения регистрации
+    current_state = await state.get_state()
+    logger.info(f"Завершение регистрации для пользователя {message.from_user.id}, тип файла: {file_type}, текущее состояние: {current_state}")
+    
+    # Получаем данные состояния
+    data = await state.get_data()
+    logger.info(f"Данные состояния при завершении регистрации: {data}")
+    
     # Очищаем старые сообщения
     await clean_messages(message.bot, message.chat.id, message.message_id)
-    
-    data = await state.get_data()
     
     # Если user_id отсутствует, используем ID из сообщения
     if 'user_id' not in data:
         data['user_id'] = message.from_user.id
         await state.update_data(user_id=message.from_user.id)
+        logger.info(f"Добавлен user_id в состояние: {message.from_user.id}")
     
     # Проверяем наличие username
     if not message.from_user.username:
         # Если username отсутствует, отправляем сообщение с инструкцией
+        logger.warning(f"У пользователя {message.from_user.id} отсутствует username")
         sent_message = await message.answer(
             "⚠️ To use this bot, you need to set a username in your Telegram settings.\n\n"
             "1. Go to Settings → Edit Profile\n"
@@ -606,14 +790,45 @@ async def show_completion(message: types.Message, state: FSMContext, file_type: 
         
         # Сбрасываем состояние
         await state.clear()
+        logger.info(f"Состояние сброшено из-за отсутствия username")
         
         # Не продолжаем регистрацию
         return
     
-    # Если username отсутствует, используем username из сообщения
+    # Если username отсутствует в данных, используем username из сообщения
     if 'username' not in data:
         data['username'] = message.from_user.username
         await state.update_data(username=message.from_user.username)
+        logger.info(f"Добавлен username в состояние: {message.from_user.username}")
+    
+    # Проверяем наличие обязательных полей
+    required_fields = ['name', 'gender', 'user_id', 'username']
+    missing_fields = [field for field in required_fields if field not in data]
+    
+    if missing_fields:
+        missing_fields_str = ", ".join(missing_fields)
+        logger.error(f"Отсутствуют обязательные поля для создания профиля: {missing_fields}")
+        
+        # Отправляем подробное сообщение об ошибке
+        error_message = await message.answer(
+            f"⚠️ Registration error: Missing required information: {missing_fields_str}.\n\n"
+            f"Current data: {', '.join([f'{k}={v}' for k, v in data.items() if k in required_fields and k in data])}\n\n"
+            f"Please start over with /start"
+        )
+        
+        # Сохраняем сообщение об ошибке
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=error_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
+        
+        # Сбрасываем состояние
+        await state.clear()
+        logger.info(f"Состояние сброшено из-за отсутствия полей: {missing_fields_str}")
+        return
     
     # Сохраняем пользователя в базу данных
     with SessionLocal() as session:
@@ -823,122 +1038,6 @@ async def send_error_message(message: types.Message, error_text: str):
             session.commit()
     except Exception as e:
         logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
-
-@router.message(UserForm.media, F.video_note)
-async def video_note_handler(message: types.Message, state: FSMContext):
-    # Сохраняем сообщение пользователя
-    with SessionLocal() as session:
-        new_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=message.message_id
-        )
-        session.add(new_message)
-        session.commit()
-    
-    logger.info(f"Получен видеокружок от пользователя {message.from_user.id}")
-    
-    # Создаем временные директории
-    TEMP_DIR = tempfile.gettempdir()
-    VIDEO_DIR = os.path.join(TEMP_DIR, 'videos')
-    os.makedirs(VIDEO_DIR, exist_ok=True)
-    logger.info(f"Создана/проверена временная директория: {VIDEO_DIR}")
-    
-    # Скачиваем видео
-    try:
-        video_note = message.video_note
-        logger.info(f"Получен видеокружок: ID={video_note.file_id}, Duration={video_note.duration} сек")
-        
-        file = await message.bot.get_file(video_note.file_id)
-        logger.info(f"Получен файл: {file.file_id}")
-        
-        user_id = message.from_user.id
-        video_path = os.path.join(VIDEO_DIR, f"{user_id}_video_note.mp4")
-        logger.info(f"Путь для сохранения видео: {video_path}")
-        
-        await message.bot.download_file(file.file_path, video_path)
-        logger.info(f"Видеокружок скачан в {video_path}")
-        
-        # Проверяем наличие файла
-        if not os.path.exists(video_path):
-            logger.error(f"Файл не создан после скачивания")
-            await message.answer("Error: Could not save the video. Please try again.")
-            return
-        
-        file_size = os.path.getsize(video_path)
-        logger.info(f"Файл успешно создан, размер: {file_size} байт")
-        
-        # Проверяем наличие лица на видео
-        processing_message = await message.answer("Обрабатываю ваше видео... Пожалуйста, подождите.")
-        logger.info("Начинаю анализ лиц в видео")
-        
-        # Проверяем видео на наличие лица каждые 5 секунд
-        all_intervals_have_faces, intervals = detect_faces_in_video(video_path, check_interval=5)
-        
-        if not all_intervals_have_faces:
-            # Находим интервалы без лица
-            missing_face_intervals = [t for t, has_face in intervals if not has_face]
-            
-            # Собираем сообщение об ошибке
-            if len(missing_face_intervals) == 1:
-                error_text = f"Ваше лицо не видно в видео на отметке {missing_face_intervals[0]} секунд."
-            else:
-                timestamps = ", ".join([str(t) for t in missing_face_intervals])
-                error_text = f"Ваше лицо не видно в видео в следующие моменты: {timestamps} секунд."
-            
-            logger.warning(f"Лицо не обнаружено на видео пользователя {user_id}: {error_text}")
-            error_message = await message.answer(f"Пожалуйста, запишите новое видео, где ваше лицо четко видно на протяжении всего ролика. {error_text}")
-            
-            # Сохраняем сообщение об ошибке в БД
-            with SessionLocal() as session:
-                bot_message = DBMessage(
-                    user_id=message.chat.id,
-                    message_id=error_message.message_id
-                )
-                session.add(bot_message)
-                session.commit()
-            
-            # Удаляем сообщение о процессе
-            try:
-                await processing_message.delete()
-            except Exception as e:
-                logger.error(f"Ошибка при удалении сообщения о процессе: {e}")
-            
-            return
-        
-        logger.info(f"Лицо обнаружено во всех проверенных интервалах видео")
-        
-        # Сохраняем информацию в состоянии
-        await state.update_data(
-            media_type="video_note",
-            media_file_id=video_note.file_id,
-            media_file_path=video_path
-        )
-        logger.info(f"Данные о видео сохранены в состоянии")
-        
-        # Удаляем сообщение о процессе
-        try:
-            await processing_message.delete()
-        except Exception as e:
-            logger.error(f"Ошибка при удалении сообщения о процессе: {e}")
-        
-        # Переходим к подтверждению возраста
-        await state.set_state(UserForm.is_adult)
-        logger.info(f"Состояние изменено на UserForm.is_adult")
-        
-        # Отправляем сообщение с подтверждением возраста
-        await show_age_confirmation(message, state)
-    
-    except Exception as e:
-        logger.error(f"Ошибка при обработке видеокружка: {e}")
-        error_message = await message.answer(f"Ошибка при обработке видео: {str(e)}")
-        
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=error_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
 
 def register_command_handlers(dp):
     dp.include_router(router)

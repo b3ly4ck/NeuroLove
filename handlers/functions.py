@@ -248,26 +248,10 @@ async def name_handler(message: types.Message, state: FSMContext):
     await message.answer(f"Thank you, {name}! Now let's record a short voice message or a video of yourself.")
     await state.set_state(UserForm.media)
 
-@router.message(UserForm.photo, F.photo)
 async def photo_handler(message: types.Message, state: FSMContext):
     # Этот обработчик больше не используется, так как мы добавили более специфичный обработчик в default.py
     # Оставляем его здесь для совместимости, но он не будет вызываться
     pass
-
-async def show_completion(message: types.Message, state: FSMContext, file_type: str, file_id: str):
-    # Get all collected data
-    data = await state.get_data()
-    
-    # Отправляем только видеосообщение без текстовой информации
-    if file_type == 'voice':
-        # Для голосовых сообщений нужно создать видео
-        pass
-    else:
-        # Для видеозаметок просто отправляем их
-        await message.answer_video_note(file_id)
-    
-    # Clear the state
-    await state.clear()
 
 async def create_circle_video(photo_path: str, audio_path: str, output_path: str):
     # Create a video from the photo with the voice message as audio
