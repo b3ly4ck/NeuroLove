@@ -7,6 +7,8 @@ from db.users_db import SessionLocal, Message as DBMessage
 from utils.message_cleaner import clean_messages
 from aiogram.fsm.context import FSMContext
 import tempfile
+from utils.face_detection import detect_face_in_image
+import traceback
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -15,10 +17,12 @@ router = Router()
 BASE_DIR = "data/note_processing"
 PICTURES_DIR = os.path.join(BASE_DIR, "pictures")
 VOICES_DIR = os.path.join(BASE_DIR, "voices")
+OUTPUT_DIR = os.path.join(BASE_DIR, "output")
 
 # Создаем все необходимые директории
 os.makedirs(PICTURES_DIR, exist_ok=True)
 os.makedirs(VOICES_DIR, exist_ok=True)
+os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 def resize_to_square(image_path: str, size: int = 640):
     """Открывает изображение, делает его квадратным и масштабирует до указанного размера"""
@@ -46,7 +50,7 @@ def resize_to_square(image_path: str, size: int = 640):
         logger.info(f"Обрезанный размер изображения: {img_cropped.width}x{img_cropped.height}")
         
         # Масштабируем до нужного размера
-        img_resized = img_cropped.resize((size, size), Image.LANCZOS)
+        img_resized = img_cropped.resize((size, size), Image.Resampling.LANCZOS)
         logger.info(f"Итоговый размер изображения: {img_resized.width}x{img_resized.height}")
         
         # Сохраняем результат
@@ -61,6 +65,7 @@ def resize_to_square(image_path: str, size: int = 640):
         return True
     except Exception as e:
         logger.error(f"Ошибка при обработке изображения: {e}")
+        traceback.print_exc()
         return False
 
 async def handle_photo(message: types.Message, state: FSMContext = None):
@@ -106,6 +111,15 @@ async def handle_photo(message: types.Message, state: FSMContext = None):
             logger.error(f"Ошибка при скачивании фото: {e}")
             await message.answer(f"Error downloading photo: {str(e)}")
             return False
+        
+        # Проверяем наличие лица на фото
+        face_detected, face_count = detect_face_in_image(file_path)
+        if not face_detected:
+            logger.warning(f"Лицо не обнаружено на фотографии пользователя {user_id}")
+            await message.answer("No face detected in the photo. Please send a photo with a clearly visible face.")
+            return False
+        
+        logger.info(f"Обнаружено лиц на фото: {face_count}")
         
         # Обрабатываем фото (меняем размер)
         try:
