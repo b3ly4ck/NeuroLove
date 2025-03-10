@@ -113,13 +113,22 @@ async def handle_photo(message: types.Message, state: FSMContext = None):
             return False
         
         # Проверяем наличие лица на фото
-        face_detected, face_count = detect_face_in_image(file_path)
+        face_detected, face_count, confidence = detect_face_in_image(file_path)
         if not face_detected:
             logger.warning(f"Лицо не обнаружено на фотографии пользователя {user_id}")
-            await message.answer("No face detected in the photo. Please send a photo with a clearly visible face.")
+            
+            error_message = "No face detected in the photo."
+            # Если лицо было обнаружено, но с низкой уверенностью
+            if face_count > 0 and confidence > 0:
+                error_message += f" A face was detected but with low confidence ({confidence:.2%})."
+                error_message += " Please ensure your face occupies a larger portion of the image and is well lit."
+            else:
+                error_message += " Please send a photo with a clearly visible face."
+            
+            await message.answer(error_message)
             return False
         
-        logger.info(f"Обнаружено лиц на фото: {face_count}")
+        logger.info(f"Обнаружено лиц на фото: {face_count}, уверенность: {confidence:.4f}")
         
         # Обрабатываем фото (меняем размер)
         try:

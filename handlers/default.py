@@ -408,21 +408,33 @@ async def media_handler(message: types.Message, state: FSMContext):
             logger.info("Начинаю анализ лиц в видео")
             
             # Проверяем видео на наличие лица каждые 5 секунд
-            all_intervals_have_faces, intervals = detect_faces_in_video(video_path, check_interval=5)
+            all_intervals_have_faces, intervals, avg_confidence = detect_faces_in_video(video_path, check_interval=5)
             
             if not all_intervals_have_faces:
                 # Находим интервалы без лица
-                missing_face_intervals = [t for t, has_face in intervals if not has_face]
+                missing_face_intervals = [t for t, has_face, conf in intervals if not has_face]
                 
                 # Собираем сообщение об ошибке
                 if len(missing_face_intervals) == 1:
                     error_text = f"Ваше лицо не видно в видео на отметке {missing_face_intervals[0]} секунд."
                 else:
-                    timestamps = ", ".join([str(t) for t in missing_face_intervals])
-                    error_text = f"Ваше лицо не видно в видео в следующие моменты: {timestamps} секунд."
+                    error_text = f"Ваше лицо не видно в видео на отметках: {', '.join(str(t) for t in missing_face_intervals[:3])}"
+                    if len(missing_face_intervals) > 3:
+                        error_text += f" и еще {len(missing_face_intervals) - 3} отметках."
+                    else:
+                        error_text += "."
+                
+                # Добавляем информацию об уверенности, если лицо было обнаружено, но с низкой уверенностью
+                intervals_with_low_confidence = [(t, conf) for t, has_face, conf in intervals if not has_face and conf > 0]
+                if intervals_with_low_confidence:
+                    avg_low_conf = sum(conf for _, conf in intervals_with_low_confidence) / len(intervals_with_low_confidence)
+                    error_text += f"\n\nНа некоторых кадрах лицо было обнаружено, но с низкой уверенностью ({avg_low_conf:.2%})."
+                    error_text += f" Пожалуйста, запишите видео, где ваше лицо занимает большую часть кадра и хорошо освещено."
+                
+                error_text += "\n\nПожалуйста, запишите видео, где ваше лицо хорошо видно на протяжении всей записи."
                 
                 logger.warning(f"Лицо не обнаружено на видео пользователя {user_id}: {error_text}")
-                error_message = await message.answer(f"Пожалуйста, запишите новое видео, где ваше лицо четко видно на протяжении всего ролика. {error_text}")
+                error_message = await message.answer(error_text)
                 
                 # Сохраняем сообщение об ошибке в БД
                 with SessionLocal() as session:
