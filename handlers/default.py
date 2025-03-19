@@ -23,6 +23,8 @@ import re  # Добавьте этот импорт в начало файла, 
 import tempfile
 from utils.face_detection import detect_faces_in_video
 from utils.nudity_detection import detect_nudity_in_video
+from utils.stats import get_users_statistics
+from bot import bot, ADMIN_ID, STATS_GROUP_ID, STATS_TOPIC_ID  # Добавляем импорт необходимых констант
 
 # В начало файла после импортов добавляем создание временных директорий
 # Создаем временные директории
@@ -649,17 +651,34 @@ async def process_photo_and_create_video(message: types.Message, state: FSMConte
                 logger.info(f"Данные пользователя сохранены в БД")
                 
             # Отправляем финальное сообщение с клавиатурой
-            final_message = await message.answer(
+            completion_message = await message.answer(
                 "✅ Your profile has been successfully created! You can now edit your profile or start meeting new people.", 
                 reply_markup=profile_completion_keyboard
             )
             with SessionLocal() as session:
                 bot_message = DBMessage(
                     user_id=message.chat.id,
-                    message_id=final_message.message_id
+                    message_id=completion_message.message_id
                 )
                 session.add(bot_message)
                 session.commit()
+                
+            # Отправляем статистику в группу
+            try:
+                stats = await get_users_statistics()
+                new_user_data = await state.get_data()
+                notification = (
+                    "🆕 New Profile Created!\n"
+                    f"Gender: {'👨' if new_user_data['gender'] == 'Male' else '👩'}\n\n"
+                    f"{stats}"
+                )
+                await bot.send_message(
+                    chat_id=STATS_GROUP_ID,
+                    message_thread_id=STATS_TOPIC_ID,  # Указываем ID топика
+                    text=notification
+                )
+            except Exception as e:
+                logger.error(f"Failed to send stats to group: {e}")
                 
             await state.set_state(UserForm.edit_profile)
             logger.info(f"Процесс регистрации успешно завершен")
@@ -814,6 +833,23 @@ async def show_completion(message: types.Message, state: FSMContext, file_type: 
         )
         session.add(bot_message)
         session.commit()
+    
+    # Отправляем статистику в группу
+    try:
+        stats = await get_users_statistics()
+        new_user_data = await state.get_data()
+        notification = (
+            "🆕 New Profile Created!\n"
+            f"Gender: {'👨' if new_user_data['gender'] == 'Male' else '👩'}\n\n"
+            f"{stats}"
+        )
+        await bot.send_message(
+            chat_id=STATS_GROUP_ID,
+            message_thread_id=STATS_TOPIC_ID,  # Указываем ID топика
+            text=notification
+        )
+    except Exception as e:
+        logger.error(f"Failed to send stats to group: {e}")
     
     # Устанавливаем состояние редактирования профиля
     await state.set_state(UserForm.edit_profile)
@@ -980,6 +1016,44 @@ async def send_error_message(message: types.Message, error_text: str):
             session.commit()
     except Exception as e:
         logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
+
+@router.message(Command("stats"))
+async def stats_command(message: types.Message):
+    """Обработчик команды /stats"""
+    # Проверяем, что команда от администратора
+    if message.from_user.id != ADMIN_ID:
+        return
+        
+    stats = await get_users_statistics()
+    await message.answer(stats)
+
+@router.my_chat_member()
+async def chat_member_update(event: types.ChatMemberUpdated):
+    """Обработчик добавления/удаления бота из чата"""
+    # Проверяем, что бота добавили в группу
+    if event.new_chat_member.status == "member":
+        # Если добавил не админ - выходим из группы
+        if event.from_user.id != ADMIN_ID:
+            await bot.leave_chat(event.chat.id)
+            return
+            
+        await bot.send_message(
+            event.chat.id,
+            "Bot successfully added to the group for statistics monitoring."
+        )
+
+@router.message(Command("test_topic"))
+async def test_topic(message: types.Message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    try:
+        sent_msg = await bot.send_message(
+            chat_id=STATS_GROUP_ID,
+            text="Test message"
+        )
+        await message.answer(f"Message sent. Topic ID: {sent_msg.message_thread_id}")
+    except Exception as e:
+        await message.answer(f"Error: {str(e)}")
 
 def register_command_handlers(dp):
     dp.include_router(router)
