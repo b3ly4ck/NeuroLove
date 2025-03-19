@@ -4,34 +4,23 @@ python-dotenv>=0.19.0
 SQLAlchemy>=1.4.0
 aiosqlite>=0.17.0
 
-# Обработка медиа (облегченные версии)
-opencv-python-headless>=4.8.0  # вместо полного opencv-python
+# Обработка медиа
+opencv-python-headless>=4.8.0
 Pillow>=9.0.0
-
-# Обработка аудио
+moviepy>=1.0.3
+imageio-ffmpeg>=0.6.0
 pydub>=0.25.1
 
 # Детекция лиц и контента
 deepface>=0.0.79
 ifnude>=0.0.3
+tensorflow-cpu>=2.12.0
 
-# Убираем лишние зависимости TensorFlow, оставляем только необходимые
-tensorflow-cpu>=2.12.0  # используем CPU версию вместо полной
-
-# Детекция неприемлемого контента
-ifnude>=0.0.3
-
-# Логирование и управление конфигурацией
-python-dotenv>=1.0.0
-
+# Дополнительные зависимости
 python-magic==0.4.27
 aiohttp==3.9.3
 decorator==4.4.2
 imageio==2.31.1
 tqdm==4.66.2
 requests==2.31.0
-ffmpeg-python==0.2.0
-
-# Обработка видео
-moviepy>=1.0.3
-imageio-ffmpeg>=0.6.0  # это тоже нужно для moviepy 
+ffmpeg-python==0.2.0 
