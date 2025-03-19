@@ -1,19 +1,29 @@
-aiogram==3.4.1
-python-dotenv==1.0.0
-moviepy==1.0.3
-SQLAlchemy==2.0.27
-pillow==10.2.0
-psycopg2-binary==2.9.9
+# Основной фреймворк для бота
+aiogram>=3.0.0
+
+# База данных
+SQLAlchemy>=2.0.0
+psycopg2-binary>=2.9.0  # для PostgreSQL
+
+# Обработка изображений и видео
+opencv-python>=4.8.0
+deepface>=0.0.79
+moviepy>=1.0.3
+numpy>=1.24.0
+
+# Детекция неприемлемого контента
+ifnude>=0.1.0
+
+# Логирование и управление конфигурацией
+python-dotenv>=1.0.0
+
 python-magic==0.4.27
 aiohttp==3.9.3
 pydub==0.25.1
 decorator==4.4.2
 imageio==2.31.1
-numpy==1.24.4
 tqdm==4.66.2
 requests==2.31.0
 ffmpeg-python==0.2.0
-opencv-python==4.8.1.78
-deepface==0.0.86
 matplotlib==3.7.2
 pandas==2.0.3 

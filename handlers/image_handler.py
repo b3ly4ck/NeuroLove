@@ -8,8 +8,9 @@ from utils.message_cleaner import clean_messages
 from aiogram.fsm.context import FSMContext
 import tempfile
 from utils.face_detection import detect_face_in_image
+from utils.nudity_detection import detect_nudity_in_image
 import traceback
-
+import asyncio
 logger = logging.getLogger(__name__)
 router = Router()
 
@@ -70,6 +71,8 @@ def resize_to_square(image_path: str, size: int = 640):
 
 async def handle_photo(message: types.Message, state: FSMContext = None):
     """Обработчик фотографий"""
+    original_photo_message = message
+    
     try:
         logger.info("Начинаю обработку фотографии")
         
@@ -112,11 +115,39 @@ async def handle_photo(message: types.Message, state: FSMContext = None):
             await message.answer(f"Error downloading photo: {str(e)}")
             return False
         
-        # Проверяем наличие лица на фото
+        # Сначала проверяем на неприемлемый контент
+        is_safe, nsfw_confidence, detections = detect_nudity_in_image(file_path)
+        
+        if not is_safe:
+            logger.warning(f"Обнаружен неприемлемый контент в фото пользователя {user_id}")
+            
+            # Удаляем фотографию пользователя
+            try:
+                await original_photo_message.delete()
+                logger.info("Фото с неприемлемым контентом удалено из чата")
+            except Exception as e:
+                logger.error(f"Ошибка при удалении фото: {e}")
+            
+            # Отправляем временное сообщение об ошибке
+            error_msg = await message.answer("This type of content is not allowed. Please send an appropriate photo.")
+            
+            # Ждем 3 секунды и удаляем сообщение об ошибке
+            await asyncio.sleep(3)
+            try:
+                await error_msg.delete()
+                logger.info("Сообщение об ошибке удалено")
+            except Exception as e:
+                logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
+            
+            return False
+            
+        # Только если фото безопасно, проверяем наличие лица
         face_detected, face_count, confidence = detect_face_in_image(file_path)
+        
         if not face_detected:
             logger.warning(f"Лицо не обнаружено на фотографии пользователя {user_id}")
             
+            # Формируем сообщение об ошибке
             error_message = "No face detected in the photo."
             # Если лицо было обнаружено, но с низкой уверенностью
             if face_count > 0 and confidence > 0:
@@ -125,7 +156,24 @@ async def handle_photo(message: types.Message, state: FSMContext = None):
             else:
                 error_message += " Please send a photo with a clearly visible face."
             
-            await message.answer(error_message)
+            # Удаляем фотографию пользователя
+            try:
+                await original_photo_message.delete()
+                logger.info("Фото без лица удалено из чата")
+            except Exception as e:
+                logger.error(f"Ошибка при удалении фото без лица: {e}")
+            
+            # Отправляем временное сообщение об ошибке
+            error_msg = await message.answer(error_message)
+            
+            # Ждем 3 секунды и удаляем сообщение об ошибке
+            await asyncio.sleep(3)
+            try:
+                await error_msg.delete()
+                logger.info("Сообщение об ошибке удалено")
+            except Exception as e:
+                logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
+            
             return False
         
         logger.info(f"Обнаружено лиц на фото: {face_count}, уверенность: {confidence:.4f}")

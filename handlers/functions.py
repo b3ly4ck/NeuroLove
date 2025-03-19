@@ -103,8 +103,8 @@ async def gender_handler(message: types.Message, state: FSMContext):
         except Exception as e:
             logger.error(f"Ошибка при удалении текстового сообщения: {e}")
         
-        # Ждем 2 секунды и удаляем сообщение об ошибке
-        await asyncio.sleep(2)
+        # Ждем 5 секунд и удаляем сообщение об ошибке
+        await asyncio.sleep(5)
         try:
             await error_message.delete()
             # Удаляем запись из БД
@@ -141,8 +141,8 @@ async def voice_in_gender_handler(message: types.Message, state: FSMContext):
     except Exception as e:
         logger.error(f"Ошибка при удалении голосового сообщения: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
@@ -179,8 +179,8 @@ async def video_note_in_gender_handler(message: types.Message, state: FSMContext
     except Exception as e:
         logger.error(f"Ошибка при удалении видеосообщения: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
@@ -217,8 +217,8 @@ async def any_message_in_gender_handler(message: types.Message, state: FSMContex
     except Exception as e:
         logger.error(f"Ошибка при удалении сообщения пользователя: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
@@ -291,8 +291,8 @@ async def text_in_media_handler(message: types.Message, state: FSMContext):
     except Exception as e:
         logger.error(f"Ошибка при удалении текстового сообщения: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
@@ -329,8 +329,8 @@ async def photo_in_media_handler(message: types.Message, state: FSMContext):
     except Exception as e:
         logger.error(f"Ошибка при удалении фото: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
@@ -367,8 +367,8 @@ async def document_in_media_handler(message: types.Message, state: FSMContext):
     except Exception as e:
         logger.error(f"Ошибка при удалении документа: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
@@ -405,8 +405,8 @@ async def sticker_in_media_handler(message: types.Message, state: FSMContext):
     except Exception as e:
         logger.error(f"Ошибка при удалении стикера: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
@@ -443,8 +443,8 @@ async def animation_in_media_handler(message: types.Message, state: FSMContext):
     except Exception as e:
         logger.error(f"Ошибка при удалении анимации: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
@@ -481,8 +481,8 @@ async def video_in_media_handler(message: types.Message, state: FSMContext):
     except Exception as e:
         logger.error(f"Ошибка при удалении видео: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
@@ -519,8 +519,8 @@ async def voice_in_adult_handler(message: types.Message, state: FSMContext):
     except Exception as e:
         logger.error(f"Ошибка при удалении голосового сообщения: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
@@ -557,8 +557,8 @@ async def video_note_in_adult_handler(message: types.Message, state: FSMContext)
     except Exception as e:
         logger.error(f"Ошибка при удалении видеосообщения: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
@@ -595,8 +595,8 @@ async def photo_in_adult_handler(message: types.Message, state: FSMContext):
     except Exception as e:
         logger.error(f"Ошибка при удалении фото: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
@@ -633,8 +633,8 @@ async def text_in_adult_handler(message: types.Message, state: FSMContext):
     except Exception as e:
         logger.error(f"Ошибка при удалении текстового сообщения: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
@@ -671,8 +671,8 @@ async def other_message_in_adult_handler(message: types.Message, state: FSMConte
     except Exception as e:
         logger.error(f"Ошибка при удалении сообщения: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
@@ -709,8 +709,8 @@ async def text_in_photo_handler(message: types.Message, state: FSMContext):
     except Exception as e:
         logger.error(f"Ошибка при удалении текстового сообщения: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
@@ -747,8 +747,8 @@ async def voice_in_photo_handler(message: types.Message, state: FSMContext):
     except Exception as e:
         logger.error(f"Ошибка при удалении голосового сообщения: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
@@ -785,8 +785,8 @@ async def video_note_in_photo_handler(message: types.Message, state: FSMContext)
     except Exception as e:
         logger.error(f"Ошибка при удалении видеозаметки: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
@@ -823,8 +823,8 @@ async def document_in_photo_handler(message: types.Message, state: FSMContext):
     except Exception as e:
         logger.error(f"Ошибка при удалении документа: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
@@ -861,8 +861,8 @@ async def sticker_in_photo_handler(message: types.Message, state: FSMContext):
     except Exception as e:
         logger.error(f"Ошибка при удалении стикера: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
@@ -899,8 +899,8 @@ async def video_in_photo_handler(message: types.Message, state: FSMContext):
     except Exception as e:
         logger.error(f"Ошибка при удалении видео: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
@@ -937,8 +937,8 @@ async def any_message_in_photo_handler(message: types.Message, state: FSMContext
     except Exception as e:
         logger.error(f"Ошибка при удалении сообщения: {e}")
     
-    # Ждем 2 секунды и удаляем сообщение об ошибке
-    await asyncio.sleep(2)
+    # Ждем 5 секунд и удаляем сообщение об ошибке
+    await asyncio.sleep(5)
     try:
         await error_message.delete()
         # Удаляем запись из БД
