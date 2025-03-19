@@ -32,4 +32,8 @@ tqdm==4.66.2
 requests==2.31.0
 ffmpeg-python==0.2.0
 matplotlib==3.7.2
-pandas==2.0.3 
+pandas==2.0.3
+
+# Обработка видео
+moviepy>=1.0.3
+imageio-ffmpeg>=0.6.0  # это тоже нужно для moviepy 
