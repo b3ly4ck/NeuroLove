@@ -9,6 +9,13 @@ from moviepy.audio.io.AudioFileClip import AudioFileClip
 import tempfile
 from db.users_db import SessionLocal, Message as DBMessage
 import logging
+import random
+from aiogram.types import (
+    KeyboardButton, ReplyKeyboardMarkup, InlineKeyboardButton,
+    InlineKeyboardMarkup, ReplyKeyboardRemove
+)
+from PIL import Image
+from utils.speech_utils import transcribe_voice_message, transcribe_video_note
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -120,6 +127,9 @@ async def gender_handler(message: types.Message, state: FSMContext):
 # Обработчик голосовых сообщений в состоянии выбора гендера
 @router.message(UserForm.gender, F.voice)
 async def voice_in_gender_handler(message: types.Message, state: FSMContext):
+    # Транскрибируем сообщение, но не используем результат на этом шаге
+    await transcribe_voice_message(message, state)
+    
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
         "Please select your gender using the keyboard buttons (not a voice message)."
@@ -158,6 +168,9 @@ async def voice_in_gender_handler(message: types.Message, state: FSMContext):
 # Обработчик видеосообщений в состоянии выбора гендера
 @router.message(UserForm.gender, F.video_note)
 async def video_note_in_gender_handler(message: types.Message, state: FSMContext):
+    # Транскрибируем видеосообщение, но не используем результат на этом шаге
+    await transcribe_video_note(message, state)
+    
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
         "Please select your gender using the keyboard buttons (not a video message)."
@@ -498,9 +511,12 @@ async def video_in_media_handler(message: types.Message, state: FSMContext):
 # Обработчик голосовых сообщений в состоянии выбора совершеннолетия
 @router.message(UserForm.is_adult, F.voice)
 async def voice_in_adult_handler(message: types.Message, state: FSMContext):
+    # Транскрибируем сообщение, но не используем результат на этом шаге
+    await transcribe_voice_message(message, state)
+    
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
-        "Please use the buttons below to confirm your age (not a voice message)."
+        "Please confirm your age using the keyboard buttons (not a voice message)."
     )
     
     # Сохраняем сообщение об ошибке в БД
@@ -536,9 +552,12 @@ async def voice_in_adult_handler(message: types.Message, state: FSMContext):
 # Обработчик видеосообщений в состоянии выбора совершеннолетия
 @router.message(UserForm.is_adult, F.video_note)
 async def video_note_in_adult_handler(message: types.Message, state: FSMContext):
+    # Транскрибируем видеосообщение, но не используем результат на этом шаге
+    await transcribe_video_note(message, state)
+    
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
-        "Please use the buttons below to confirm your age (not a video message)."
+        "Please confirm your age using the keyboard buttons (not a video message)."
     )
     
     # Сохраняем сообщение об ошибке в БД
@@ -723,12 +742,15 @@ async def text_in_photo_handler(message: types.Message, state: FSMContext):
     except Exception as e:
         logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
 
-# Обработчик голосовых сообщений в состоянии ожидания фото
+# Обработчик голосовых сообщений в состоянии отправки фото
 @router.message(UserForm.photo, F.voice)
 async def voice_in_photo_handler(message: types.Message, state: FSMContext):
+    # Транскрибируем сообщение, но не используем результат на этом шаге
+    await transcribe_voice_message(message, state)
+    
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
-        "Please send a photo (not a voice message)."
+        "Please send a photo to complete your profile (not a voice message)."
     )
     
     # Сохраняем сообщение об ошибке в БД
@@ -761,12 +783,15 @@ async def voice_in_photo_handler(message: types.Message, state: FSMContext):
     except Exception as e:
         logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
 
-# Обработчик видеозаметок в состоянии ожидания фото
+# Обработчик видеосообщений в состоянии отправки фото
 @router.message(UserForm.photo, F.video_note)
 async def video_note_in_photo_handler(message: types.Message, state: FSMContext):
+    # Транскрибируем видеосообщение, но не используем результат на этом шаге
+    await transcribe_video_note(message, state)
+    
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
-        "Please send a photo (not a video note)."
+        "Please send a photo to complete your profile (not a video message)."
     )
     
     # Сохраняем сообщение об ошибке в БД
@@ -778,12 +803,12 @@ async def video_note_in_photo_handler(message: types.Message, state: FSMContext)
         session.add(bot_message)
         session.commit()
     
-    # Удаляем видеозаметку пользователя
+    # Удаляем видеосообщение пользователя
     try:
         await message.delete()
-        logger.info(f"Удалена видеозаметка пользователя: {message.message_id}")
+        logger.info(f"Удалено видеосообщение пользователя: {message.message_id}")
     except Exception as e:
-        logger.error(f"Ошибка при удалении видеозаметки: {e}")
+        logger.error(f"Ошибка при удалении видеосообщения: {e}")
     
     # Ждем 5 секунд и удаляем сообщение об ошибке
     await asyncio.sleep(5)

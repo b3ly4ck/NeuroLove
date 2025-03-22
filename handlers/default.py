@@ -24,7 +24,9 @@ import tempfile
 from utils.face_detection import detect_faces_in_video
 from utils.nudity_detection import detect_nudity_in_video
 from utils.stats import get_users_statistics
+from utils.audio_transcription import transcribe_video
 from bot import bot, ADMIN_ID, STATS_GROUP_ID, STATS_TOPIC_ID  # Добавляем импорт необходимых констант
+from utils.speech_utils import transcribe_voice_message, transcribe_video_note
 
 # В начало файла после импортов добавляем создание временных директорий
 # Создаем временные директории
@@ -256,11 +258,19 @@ async def name_handler(message: types.Message, state: FSMContext):
 # Обработчик голосовых сообщений в состоянии ввода имени
 @router.message(UserForm.name, F.voice)
 async def voice_in_name_handler(message: types.Message, state: FSMContext):
+    # Транскрибируем сообщение, но не используем результат на этом шаге
+    await transcribe_voice_message(message, state)
+    
+    # Всё равно показываем сообщение об ошибке
     await send_error_message(message, "Please enter your name textually (not voice message)")
 
 # Обработчик видеосообщений в состоянии ввода имени
 @router.message(UserForm.name, F.video_note)
 async def video_note_in_name_handler(message: types.Message, state: FSMContext):
+    # Транскрибируем видеосообщение, но не используем результат на этом шаге
+    await transcribe_video_note(message, state)
+    
+    # Всё равно показываем сообщение об ошибке
     await send_error_message(message, "Please enter your name textually (not video message)")
 
 # Обработчик фото в состоянии ввода имени
@@ -285,11 +295,11 @@ async def media_handler(message: types.Message, state: FSMContext):
         session.commit()
 
     if message.voice:
-        # Используем существующий обработчик голосовых сообщений
+        # Используем новую функцию для транскрипции голосовых сообщений
         logger.info("Получено голосовое сообщение в media_handler")
-        voice_processed = await handle_voice(message)
+        transcription = await transcribe_voice_message(message, state)
         
-        if voice_processed:
+        if transcription is not None:
             # Очищаем предыдущие сообщения перед отправкой нового
             await clean_messages(message.bot, message.chat.id, message.message_id)
             
@@ -378,6 +388,9 @@ async def media_handler(message: types.Message, state: FSMContext):
             # Check for face in video
             processing_message = await message.answer("Processing your video... Please wait.")
             
+            # Запускаем транскрибацию асинхронно, чтобы не блокировать выполнение основной логики
+            transcription_task = asyncio.create_task(transcribe_video_note(message, state))
+            
             # First check for inappropriate content
             is_safe, nsfw_intervals, nsfw_confidence = detect_nudity_in_video(video_path, check_interval=5)
             
@@ -429,6 +442,16 @@ async def media_handler(message: types.Message, state: FSMContext):
                 except Exception as e:
                     logger.error(f"Error deleting error message: {e}")
                 return
+            
+            # Получаем результат транскрибации, если он доступен
+            try:
+                transcription = await transcription_task
+                if transcription:
+                    logger.info(f"Транскрибация видео-кружка: '{transcription}'")
+                    # Сохраняем транскрибацию в состояние пользователя
+                    await state.update_data(video_transcription=transcription)
+            except Exception as e:
+                logger.error(f"Ошибка при получении транскрибации: {e}")
             
             # Удаляем оригинальное видео перед отправкой анкеты
             try:

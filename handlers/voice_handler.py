@@ -7,6 +7,7 @@ import logging
 from db.users_db import SessionLocal, Message as DBMessage
 from utils.message_cleaner import clean_messages
 import tempfile
+from utils.audio_transcription import transcribe_audio
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -70,6 +71,23 @@ async def handle_voice(message: types.Message, state: FSMContext = None):
         except Exception as e:
             logger.error(f"Ошибка при проверке длительности: {e}")
             # Продолжаем без проверки длительности
+        
+        # Транскрибируем голосовое сообщение
+        try:
+            logger.info(f"Начинаю транскрибацию голосового сообщения: {file_path}")
+            transcription = await transcribe_audio(file_path)
+            
+            if transcription:
+                logger.info(f"Транскрибация успешна: '{transcription}'")
+                # Сохраняем транскрибацию в состояние пользователя, если оно передано
+                if state:
+                    await state.update_data(voice_transcription=transcription)
+                    logger.info("Транскрибация сохранена в состоянии пользователя")
+            else:
+                logger.warning("Не удалось получить транскрибацию голосового сообщения")
+        except Exception as e:
+            logger.error(f"Ошибка при транскрибации голосового сообщения: {e}")
+            # Продолжаем выполнение даже при ошибке транскрибации
         
         # Сохраняем сообщение пользователя в БД
         with SessionLocal() as session:

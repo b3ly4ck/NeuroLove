@@ -12,6 +12,7 @@ import asyncio
 import tempfile
 import shutil
 from moviepy.editor import VideoFileClip, AudioFileClip, CompositeVideoClip
+from utils.audio_transcription import transcribe_video, transcribe_audio
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -182,6 +183,14 @@ async def create_video(message: types.Message):
             logger.error(f"Ошибка при удалении сообщения о создании: {e}")
         
         if success:
+            # Транскрибируем аудио из видео перед отправкой
+            try:
+                transcription = await transcribe_audio(voice_path)
+                logger.info(f"Транскрипция голосового сообщения для видео: {transcription}")
+            except Exception as e:
+                logger.error(f"Ошибка при транскрипции голосового сообщения: {e}")
+                transcription = "Transcription failed"
+            
             # Отправляем как видеосообщение (кружок)
             video_message = await message.answer_video_note(
                 video_note=FSInputFile(output_path),
@@ -242,6 +251,40 @@ async def handle_video_note(message: types.Message, state: FSMContext = None):
         # Если пользователь находится в процессе регистрации, не удаляем видеосообщение
         if current_state in ["UserForm:media", "UserForm:photo"]:
             logger.info(f"Пользователь {message.from_user.id} в процессе регистрации, пропускаем удаление видео")
+            
+            # Добавляем транскрипцию, если видео присутствует
+            if message.video_note:
+                try:
+                    logger.info(f"Начинаем транскрипцию видео-заметки от пользователя {message.from_user.id}")
+                    
+                    # Создаем временную директорию для хранения видео
+                    with tempfile.TemporaryDirectory() as temp_dir:
+                        # Скачиваем видео
+                        file_id = message.video_note.file_id
+                        file = await message.bot.get_file(file_id)
+                        file_path = os.path.join(temp_dir, f"{file_id}.mp4")
+                        
+                        # Загружаем файл
+                        await message.bot.download_file(file.file_path, file_path)
+                        
+                        # Проверяем, что файл создан
+                        if os.path.exists(file_path) and os.path.getsize(file_path) > 0:
+                            logger.info(f"Видеозаметка загружена: {file_path}, размер: {os.path.getsize(file_path)} байт")
+                            
+                            # Транскрибируем видео
+                            transcription = await transcribe_video(file_path)
+                            
+                            # Логируем результат, но не показываем пользователю
+                            logger.info(f"Транскрипция видеозаметки: {transcription}")
+                            
+                            # Сохраняем транскрипцию в состоянии пользователя, если доступно
+                            if state:
+                                await state.update_data(video_note_transcription=transcription)
+                                logger.info(f"Транскрипция сохранена в состоянии пользователя {message.from_user.id}")
+                        else:
+                            logger.error(f"Ошибка: не удалось загрузить видеозаметку {file_id}")
+                except Exception as e:
+                    logger.error(f"Ошибка при транскрипции видеозаметки: {e}")
             return
         
         # Удаляем ТОЛЬКО текущее видеосообщение, а не всю переписку
