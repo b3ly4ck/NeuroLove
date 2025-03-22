@@ -33,8 +33,7 @@ gender_keyboard = types.ReplyKeyboardMarkup(
 # Profile completion keyboard
 profile_completion_keyboard = types.InlineKeyboardMarkup(
     inline_keyboard=[
-        [types.InlineKeyboardButton(text="Meet New People", callback_data="meet_people")],
-        [types.InlineKeyboardButton(text="View Profile", callback_data="view_profile")],
+        [types.InlineKeyboardButton(text="Go to Main Menu", callback_data="back_to_menu")],
     ]
 )
 
