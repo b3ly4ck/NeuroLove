@@ -1300,13 +1300,33 @@ async def create_instant_match(user_id: int, matched_id: int) -> bool:
                 logger.error(f"Один из пользователей не найден при создании матча: {user_id} - {matched_id}")
                 return False
             
+            # Удаляем предыдущие сообщения о поиске для обоих пользователей
+            try:
+                # Получаем последние сообщения бота для обоих пользователей
+                search_messages = session.query(DBMessage).filter(
+                    DBMessage.user_id.in_([user_id, matched_id])
+                ).all()
+                
+                # Создаем экземпляр бота для отправки сообщений
+                from aiogram import Bot
+                bot = Bot(token=TOKEN)
+                
+                # Удаляем все найденные сообщения
+                for msg in search_messages:
+                    try:
+                        await bot.delete_message(msg.user_id, msg.message_id)
+                        session.delete(msg)
+                    except Exception as e:
+                        logger.error(f"Ошибка при удалении сообщения {msg.message_id}: {e}")
+                
+                session.commit()
+                
+            except Exception as e:
+                logger.error(f"Ошибка при удалении сообщений о поиске: {e}")
+            
             # Формируем кликабельные ссылки на профили
             user_link = f"[{user.name}](tg://user?id={user_id})"
             matched_link = f"[{matched_user.name}](tg://user?id={matched_id})"
-            
-            # Создаем экземпляр бота для отправки сообщений
-            from aiogram import Bot
-            bot = Bot(token=TOKEN)
             
             try:
                 # Создаем клавиатуры с кнопками для чата
