@@ -1518,10 +1518,23 @@ async def end_communication_callback(callback: types.CallbackQuery, state: FSMCo
                         # Для того, с кем прекращается общение - сообщение с именем
                         message_text = f"Unfortunately, {current_user.name} decided to end communication. You can now search for new matches!"
                     
+                    # Создаем inline клавиатуру с кнопками от 1 до 5
+                    rating_keyboard = InlineKeyboardMarkup(
+                        inline_keyboard=[
+                            [
+                                InlineKeyboardButton(text="1", callback_data=f"rate_{user_id}_1"),
+                                InlineKeyboardButton(text="2", callback_data=f"rate_{user_id}_2"),
+                                InlineKeyboardButton(text="3", callback_data=f"rate_{user_id}_3"),
+                                InlineKeyboardButton(text="4", callback_data=f"rate_{user_id}_4"),
+                                InlineKeyboardButton(text="5", callback_data=f"rate_{user_id}_5")
+                            ]
+                        ]
+                    )
+                    
                     menu_message = await bot.send_message(
                         user_id,
                         message_text,
-                        reply_markup=main_menu_keyboard
+                        reply_markup=rating_keyboard
                     )
                     
                     # Сохраняем новое сообщение в БД
