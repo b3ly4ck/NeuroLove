@@ -2,7 +2,7 @@ from aiogram import Router, types, F
 from aiogram.fsm.context import FSMContext
 from db.users_db import SessionLocal, User, Message as DBMessage, ViewedProfile, Like, ActiveUser
 from utils.message_cleaner import clean_messages
-from handlers.shared import UserForm, profile_completion_keyboard, main_menu_keyboard
+from handlers.shared import UserForm, profile_completion_keyboard, main_menu_keyboard, search_mode_keyboard
 from bot import TOKEN, logger
 import logging
 import os
@@ -1089,15 +1089,6 @@ async def find_match_handler(message: types.Message, state: FSMContext):
     # Очищаем старые сообщения
     await clean_messages(message.bot, message.chat.id, message.message_id)
     
-    # Сохраняем сообщение пользователя
-    with SessionLocal() as session:
-        new_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=message.message_id
-        )
-        session.add(new_message)
-        session.commit()
-    
     # Активируем режим поиска для пользователя
     activated = await activate_search_mode(message.from_user.id)
     if not activated:
@@ -1118,8 +1109,7 @@ async def find_match_handler(message: types.Message, state: FSMContext):
     
     # Отправляем сообщение о начале поиска
     searching_message = await message.answer(
-        "🔍 Searching for a match...",
-        reply_markup=main_menu_keyboard
+        "🔍 Searching for a match..."
     )
     
     # Сохраняем сообщение о поиске
@@ -1135,10 +1125,17 @@ async def find_match_handler(message: types.Message, state: FSMContext):
     matched_id = await find_instant_match(message.from_user.id)
     
     if not matched_id:
+        # Создаем inline клавиатуру для отмены поиска
+        cancel_search_keyboard = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text="Cancel Search", callback_data="cancel_search")]
+            ]
+        )
+        
         # Если матч не найден, отправляем сообщение об ожидании
         waiting_message = await message.answer(
             "👀 You are now in the search mode. You will be notified when we find a match for you!",
-            reply_markup=main_menu_keyboard
+            reply_markup=cancel_search_keyboard
         )
         
         # Сохраняем сообщение об ожидании
@@ -1162,38 +1159,34 @@ async def find_match_handler(message: types.Message, state: FSMContext):
                 session.commit()
         except Exception as e:
             logger.error(f"Ошибка при удалении сообщения о поиске: {e}")
-    else:
-        # Если матч найден, создаем мгновенный матч
-        success = await create_instant_match(message.from_user.id, matched_id)
-        
-        if not success:
-            # Если что-то пошло не так, отправляем сообщение об ошибке
-            error_message = await message.answer(
-                "Sorry, an error occurred while creating your match. Please try again.",
-                reply_markup=main_menu_keyboard
-            )
-            
-            # Сохраняем сообщение об ошибке
-            with SessionLocal() as session:
-                bot_message = DBMessage(
-                    user_id=message.chat.id,
-                    message_id=error_message.message_id
-                )
-                session.add(bot_message)
-                session.commit()
-        
-        # Удаляем сообщение о поиске в любом случае
-        try:
-            await message.bot.delete_message(message.chat.id, searching_message.message_id)
-            # Удаляем запись из БД
-            with SessionLocal() as session:
-                session.query(DBMessage).filter(
-                    DBMessage.user_id == message.chat.id,
-                    DBMessage.message_id == searching_message.message_id
-                ).delete()
-                session.commit()
-        except Exception as e:
-            logger.error(f"Ошибка при удалении сообщения о поиске: {e}")
+
+# Заменяем обработчик текстового сообщения на обработчик callback_query
+@router.callback_query(F.data == "cancel_search")
+async def cancel_search_callback(callback: types.CallbackQuery, state: FSMContext):
+    """Обработчик кнопки отмены поиска"""
+    # Деактивируем режим поиска
+    await deactivate_search_mode(callback.from_user.id)
+    
+    # Удаляем сообщение с кнопкой отмены поиска
+    await callback.message.delete()
+    
+    # Отправляем сообщение о возврате в главное меню
+    menu_message = await callback.message.answer(
+        "Main Menu",
+        reply_markup=main_menu_keyboard
+    )
+    
+    # Сохраняем сообщение
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=callback.message.chat.id,
+            message_id=menu_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Отвечаем на callback
+    await callback.answer()
     
     # Возвращаемся в состояние редактирования профиля
     await state.set_state(UserForm.edit_profile)

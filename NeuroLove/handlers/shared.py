@@ -57,3 +57,11 @@ main_menu_keyboard = types.ReplyKeyboardMarkup(
     ],
     resize_keyboard=True
 )
+
+# Клавиатура для режима поиска
+search_mode_keyboard = types.ReplyKeyboardMarkup(
+    keyboard=[
+        [types.KeyboardButton(text="Cancel Search")]
+    ],
+    resize_keyboard=True
+)
