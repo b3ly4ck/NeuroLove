@@ -1479,44 +1479,42 @@ async def end_communication_callback(callback: types.CallbackQuery, state: FSMCo
                 await callback.answer("Error: User not found.")
                 return
             
-            # Удаляем сообщение о матче у пользователя, который нажал кнопку
-            await callback.message.delete()
+            # Получаем все сообщения бота для обоих пользователей
+            bot_messages = session.query(DBMessage).filter(
+                DBMessage.user_id.in_([callback.from_user.id, matched_id])
+            ).all()
             
-            # Отправляем сообщение пользователю, с которым прекращается общение
+            # Создаем экземпляр бота для удаления сообщений
             from aiogram import Bot
             bot = Bot(token=TOKEN)
             
             try:
-                # Отправляем сообщение о прекращении общения
-                end_message = await bot.send_message(
-                    matched_id,
-                    f"Your match with {current_user.name} has ended. You can now search for new matches!",
-                    reply_markup=main_menu_keyboard
-                )
+                # Удаляем все сообщения бота у обоих пользователей
+                for msg in bot_messages:
+                    try:
+                        await bot.delete_message(msg.user_id, msg.message_id)
+                        session.delete(msg)
+                    except Exception as e:
+                        logger.error(f"Ошибка при удалении сообщения {msg.message_id}: {e}")
                 
-                # Сохраняем сообщение в БД
-                with SessionLocal() as msg_session:
-                    bot_message = DBMessage(
-                        user_id=matched_id,
-                        message_id=end_message.message_id
+                session.commit()
+                
+                # Отправляем сообщение о возврате в главное меню обоим пользователям
+                for user_id in [callback.from_user.id, matched_id]:
+                    menu_message = await bot.send_message(
+                        user_id,
+                        "You can now search for new matches!",
+                        reply_markup=main_menu_keyboard
                     )
-                    msg_session.add(bot_message)
-                    msg_session.commit()
-                
-                # Отправляем сообщение о возврате в главное меню пользователю, который нажал кнопку
-                menu_message = await callback.message.answer(
-                    "You can now search for new matches!",
-                    reply_markup=main_menu_keyboard
-                )
-                
-                # Сохраняем сообщение в БД
-                with SessionLocal() as msg_session:
-                    bot_message = DBMessage(
-                        user_id=callback.from_user.id,
-                        message_id=menu_message.message_id
-                    )
-                    msg_session.add(bot_message)
-                    msg_session.commit()
+                    
+                    # Сохраняем новое сообщение в БД
+                    with SessionLocal() as msg_session:
+                        bot_message = DBMessage(
+                            user_id=user_id,
+                            message_id=menu_message.message_id
+                        )
+                        msg_session.add(bot_message)
+                        msg_session.commit()
                 
             finally:
                 await bot.session.close()
