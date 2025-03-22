@@ -12,7 +12,7 @@ DETECTOR_BACKEND = 'fastmtcnn'
 
 # Минимальная уверенность для детекции лица (в процентах от площади изображения)
 # Лицо должно занимать как минимум 3% площади изображения
-MIN_CONFIDENCE_THRESHOLD = 0.03
+MIN_CONFIDENCE_THRESHOLD = 0.01
 
 def detect_face_in_image(image_path):
     """

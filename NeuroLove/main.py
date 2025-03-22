@@ -21,7 +21,7 @@ async def scheduled_match_checker():
         except Exception as e:
             print(f"Ошибка в планировщике матчей: {e}")
         # Проверяем каждые 30 секунд
-        await asyncio.sleep(30)
+        await asyncio.sleep(10)
 
 async def main():
     # Регистрируем все роутеры

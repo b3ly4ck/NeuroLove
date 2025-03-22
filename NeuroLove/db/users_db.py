@@ -59,3 +59,13 @@ class ActiveUser(Base):
     user_id = Column(BigInteger, nullable=False, unique=True)  # ID активного пользователя
     is_searching = Column(Boolean, default=True)  # Флаг активного поиска
     activated_at = Column(DateTime, default=datetime.datetime.utcnow)  # Время активации поиска
+
+class ActiveMatch(Base):
+    __tablename__ = 'active_matches'
+    
+    id = Column(Integer, primary_key=True)
+    user1_id = Column(BigInteger, nullable=False)  # ID первого пользователя
+    user2_id = Column(BigInteger, nullable=False)  # ID второго пользователя
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)  # Время создания матча
+    ended_by_user_id = Column(BigInteger, nullable=True)  # ID пользователя, который закончил общение
+    ended_at = Column(DateTime, nullable=True)  # Время окончания общения

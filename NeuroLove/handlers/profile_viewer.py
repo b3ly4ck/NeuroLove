@@ -1,6 +1,6 @@
 from aiogram import Router, types, F
 from aiogram.fsm.context import FSMContext
-from db.users_db import SessionLocal, User, Message as DBMessage, ViewedProfile, Like, ActiveUser
+from db.users_db import SessionLocal, User, Message as DBMessage, ViewedProfile, Like, ActiveUser, ActiveMatch
 from utils.message_cleaner import clean_messages
 from handlers.shared import UserForm, profile_completion_keyboard, main_menu_keyboard, search_mode_keyboard
 from bot import TOKEN, logger
@@ -1252,6 +1252,16 @@ async def find_instant_match(user_id: int) -> int:
     """
     with SessionLocal() as session:
         try:
+            # Проверяем, есть ли у пользователя активный матч
+            active_match = session.query(ActiveMatch).filter(
+                ((ActiveMatch.user1_id == user_id) | (ActiveMatch.user2_id == user_id)),
+                ActiveMatch.ended_at.is_(None)
+            ).first()
+            
+            if active_match:
+                logger.info(f"Пользователь {user_id} уже имеет активный матч")
+                return None
+            
             # Получаем данные текущего пользователя
             current_user = session.query(User).filter(User.user_id == user_id).first()
             if not current_user:
@@ -1300,6 +1310,14 @@ async def create_instant_match(user_id: int, matched_id: int) -> bool:
                 logger.error(f"Один из пользователей не найден при создании матча: {user_id} - {matched_id}")
                 return False
             
+            # Создаем запись о матче
+            active_match = ActiveMatch(
+                user1_id=user_id,
+                user2_id=matched_id
+            )
+            session.add(active_match)
+            session.commit()
+            
             # Удаляем предыдущие сообщения о поиске для обоих пользователей
             try:
                 # Получаем последние сообщения бота для обоих пользователей
@@ -1329,12 +1347,16 @@ async def create_instant_match(user_id: int, matched_id: int) -> bool:
             matched_link = f"[{matched_user.name}](tg://user?id={matched_id})"
             
             try:
-                # Создаем клавиатуры с кнопками для чата
+                # Создаем клавиатуры с кнопками для чата и прекращения общения
                 user_chat_keyboard = InlineKeyboardMarkup(
                     inline_keyboard=[
                         [InlineKeyboardButton(
                             text=f"Chat with {matched_user.name}",
                             url=f"tg://user?id={matched_id}"
+                        )],
+                        [InlineKeyboardButton(
+                            text="End Communication",
+                            callback_data=f"end_communication_{matched_id}"
                         )]
                     ]
                 )
@@ -1344,6 +1366,10 @@ async def create_instant_match(user_id: int, matched_id: int) -> bool:
                         [InlineKeyboardButton(
                             text=f"Chat with {user.name}",
                             url=f"tg://user?id={user_id}"
+                        )],
+                        [InlineKeyboardButton(
+                            text="End Communication",
+                            callback_data=f"end_communication_{user_id}"
                         )]
                     ]
                 )
@@ -1419,6 +1445,92 @@ async def create_instant_match(user_id: int, matched_id: int) -> bool:
             logger.error(f"Ошибка при создании мгновенного матча: {e}")
             traceback.print_exc()
             return False
+
+# Добавляем обработчик для кнопки прекращения общения
+@router.callback_query(F.data.startswith("end_communication_"))
+async def end_communication_callback(callback: types.CallbackQuery, state: FSMContext):
+    """Обработчик кнопки прекращения общения"""
+    try:
+        # Получаем ID пользователя, с которым прекращается общение
+        matched_id = int(callback.data.split("_")[2])
+        
+        with SessionLocal() as session:
+            # Находим активный матч
+            active_match = session.query(ActiveMatch).filter(
+                ((ActiveMatch.user1_id == callback.from_user.id) & (ActiveMatch.user2_id == matched_id)) |
+                ((ActiveMatch.user1_id == matched_id) & (ActiveMatch.user2_id == callback.from_user.id)),
+                ActiveMatch.ended_at.is_(None)
+            ).first()
+            
+            if not active_match:
+                await callback.answer("This match has already ended.")
+                return
+            
+            # Обновляем запись о матче
+            active_match.ended_by_user_id = callback.from_user.id
+            active_match.ended_at = datetime.datetime.utcnow()
+            session.commit()
+            
+            # Получаем данные пользователей
+            current_user = session.query(User).filter(User.user_id == callback.from_user.id).first()
+            matched_user = session.query(User).filter(User.user_id == matched_id).first()
+            
+            if not current_user or not matched_user:
+                await callback.answer("Error: User not found.")
+                return
+            
+            # Удаляем сообщение о матче у пользователя, который нажал кнопку
+            await callback.message.delete()
+            
+            # Отправляем сообщение пользователю, с которым прекращается общение
+            from aiogram import Bot
+            bot = Bot(token=TOKEN)
+            
+            try:
+                # Отправляем сообщение о прекращении общения
+                end_message = await bot.send_message(
+                    matched_id,
+                    f"Your match with {current_user.name} has ended. You can now search for new matches!",
+                    reply_markup=main_menu_keyboard
+                )
+                
+                # Сохраняем сообщение в БД
+                with SessionLocal() as msg_session:
+                    bot_message = DBMessage(
+                        user_id=matched_id,
+                        message_id=end_message.message_id
+                    )
+                    msg_session.add(bot_message)
+                    msg_session.commit()
+                
+                # Отправляем сообщение о возврате в главное меню пользователю, который нажал кнопку
+                menu_message = await callback.message.answer(
+                    "You can now search for new matches!",
+                    reply_markup=main_menu_keyboard
+                )
+                
+                # Сохраняем сообщение в БД
+                with SessionLocal() as msg_session:
+                    bot_message = DBMessage(
+                        user_id=callback.from_user.id,
+                        message_id=menu_message.message_id
+                    )
+                    msg_session.add(bot_message)
+                    msg_session.commit()
+                
+            finally:
+                await bot.session.close()
+            
+            # Отвечаем на callback
+            await callback.answer()
+            
+            # Возвращаемся в состояние редактирования профиля
+            await state.set_state(UserForm.edit_profile)
+            
+    except Exception as e:
+        logger.error(f"Ошибка при прекращении общения: {e}")
+        traceback.print_exc()
+        await callback.answer("An error occurred. Please try again.")
 
 # Периодическая задача для проверки новых пользователей и создания матчей
 async def check_for_new_matches():
