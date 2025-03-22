@@ -1086,6 +1086,15 @@ async def view_own_profile_callback(callback: types.CallbackQuery, state: FSMCon
 @router.message(UserForm.edit_profile, F.text == "Find Match")
 async def find_match_handler(message: types.Message, state: FSMContext):
     """Обработчик кнопки поиска мгновенного матча"""
+    # Сохраняем сообщение пользователя "Find Match" в базу данных
+    with SessionLocal() as session:
+        user_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=message.message_id
+        )
+        session.add(user_message)
+        session.commit()
+
     # Очищаем старые сообщения
     await clean_messages(message.bot, message.chat.id, message.message_id)
     
