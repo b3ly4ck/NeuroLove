@@ -1510,9 +1510,17 @@ async def end_communication_callback(callback: types.CallbackQuery, state: FSMCo
                 
                 # Отправляем сообщение о возврате в главное меню обоим пользователям
                 for user_id in [callback.from_user.id, matched_id]:
+                    # Формируем разный текст сообщения в зависимости от того, кто нажал кнопку
+                    if user_id == callback.from_user.id:
+                        # Для того, кто нажал кнопку - стандартное сообщение
+                        message_text = "You can now search for new matches!"
+                    else:
+                        # Для того, с кем прекращается общение - сообщение с именем
+                        message_text = f"Unfortunately, {current_user.name} decided to end communication. You can now search for new matches!"
+                    
                     menu_message = await bot.send_message(
                         user_id,
-                        "You can now search for new matches!",
+                        message_text,
                         reply_markup=main_menu_keyboard
                     )
                     
