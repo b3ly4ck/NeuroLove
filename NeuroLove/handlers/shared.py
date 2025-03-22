@@ -52,7 +52,8 @@ edit_profile_keyboard = types.ReplyKeyboardMarkup(
 # Основная клавиатура для главного меню (обычные кнопки)
 main_menu_keyboard = types.ReplyKeyboardMarkup(
     keyboard=[
-        [types.KeyboardButton(text="Find Match"), types.KeyboardButton(text="View My Profile")]
+        [types.KeyboardButton(text="Find Match")],
+        [types.KeyboardButton(text="View My Profile")]
     ],
     resize_keyboard=True
 )
