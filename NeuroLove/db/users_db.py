@@ -79,3 +79,16 @@ class MatchHistory(Base):
     matched_at = Column(DateTime, default=datetime.datetime.utcnow)  # Время создания матча
     ended_by_user_id = Column(BigInteger, nullable=True)  # ID пользователя, который закончил общение
     ended_at = Column(DateTime, nullable=True)  # Время окончания общения
+
+class UserRating(Base):
+    __tablename__ = 'user_ratings'
+    
+    id = Column(Integer, primary_key=True)
+    user_id = Column(BigInteger, nullable=False)  # ID пользователя, которому поставили оценку
+    rated_by_id = Column(BigInteger, nullable=False)  # ID пользователя, который поставил оценку
+    rating = Column(Integer, nullable=False)  # Значение рейтинга от 1 до 5
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)  # Время выставления оценки
+    
+    __table_args__ = (
+        UniqueConstraint('user_id', 'rated_by_id', name='uix_user_rated_by'),
+    )

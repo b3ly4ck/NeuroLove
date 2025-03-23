@@ -1,6 +1,6 @@
 from aiogram import Router, types, F
 from aiogram.fsm.context import FSMContext
-from db.users_db import SessionLocal, User, Message as DBMessage, ViewedProfile, Like, ActiveUser, ActiveMatch, MatchHistory
+from db.users_db import SessionLocal, User, Message as DBMessage, ViewedProfile, Like, ActiveUser, ActiveMatch, MatchHistory, UserRating
 from utils.message_cleaner import clean_messages
 from handlers.shared import UserForm, profile_completion_keyboard, main_menu_keyboard, search_mode_keyboard
 from bot import TOKEN, logger
@@ -16,6 +16,22 @@ import datetime
 
 logger = logging.getLogger(__name__)
 router = Router()
+
+# Клавиатуры для рейтинга собеседника
+# Функция для создания клавиатуры рейтинга с разными ID пользователей
+def create_rating_keyboard(user_id: int, rated_user_id: int) -> InlineKeyboardMarkup:
+    """Создает клавиатуру для оценки собеседника"""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="1", callback_data=f"rate_{user_id}_{rated_user_id}_1"),
+                InlineKeyboardButton(text="2", callback_data=f"rate_{user_id}_{rated_user_id}_2"),
+                InlineKeyboardButton(text="3", callback_data=f"rate_{user_id}_{rated_user_id}_3"),
+                InlineKeyboardButton(text="4", callback_data=f"rate_{user_id}_{rated_user_id}_4"),
+                InlineKeyboardButton(text="5", callback_data=f"rate_{user_id}_{rated_user_id}_5")
+            ]
+        ]
+    )
 
 # Клавиатура для действий с профилем
 profile_actions_keyboard = types.ReplyKeyboardMarkup(
@@ -768,6 +784,10 @@ async def view_own_profile(message: types.Message, state: FSMContext):
             session.commit()
             return
         
+        # Получаем рейтинг пользователя
+        user_rating = await get_user_rating(message.from_user.id)
+        rating_stars = "⭐" * int(user_rating) if user_rating > 0 else "No ratings yet"
+        
         # Создаем клавиатуру для скрытия кнопок (пустая клавиатура)
         remove_keyboard = types.ReplyKeyboardRemove()
         
@@ -796,7 +816,7 @@ async def view_own_profile(message: types.Message, state: FSMContext):
         
         # Отправляем информацию о профиле
         profile_info_message = await message.answer(
-            f"👤 Your Profile:\nName: {user.name}\nGender: {user.gender}",
+            f"👤 Your Profile:\nName: {user.name}\nGender: {user.gender}\nRating: {user_rating} {rating_stars}",
             reply_markup=profile_actions_keyboard
         )
         
@@ -1024,6 +1044,10 @@ async def view_own_profile_callback(callback: types.CallbackQuery, state: FSMCon
             await state.clear()
             return
         
+        # Получаем рейтинг пользователя
+        user_rating = await get_user_rating(callback.from_user.id)
+        rating_stars = "⭐" * int(user_rating) if user_rating > 0 else "No ratings yet"
+        
         # 1. Сначала отправляем видео-кружок профиля
         if user.video_file_id:
             video_message = await callback.bot.send_video_note(
@@ -1042,7 +1066,7 @@ async def view_own_profile_callback(callback: types.CallbackQuery, state: FSMCon
         # 2. Затем отправляем информацию о профиле
         profile_message = await callback.bot.send_message(
             callback.message.chat.id,
-            f"👤 Your Profile:\nName: {user.name}\nGender: {user.gender}",
+            f"👤 Your Profile:\nName: {user.name}\nGender: {user.gender}\nRating: {user_rating} {rating_stars}",
             reply_markup=main_menu_keyboard  # Возвращаем основную клавиатуру
         )
         
@@ -1280,38 +1304,44 @@ async def find_instant_match(user_id: int) -> int:
             # Определяем противоположный пол
             target_gender = "Female" if current_user.gender == "Male" else "Male"
             
-            # Время 30 секунд назад
-            thirty_secs_ago = datetime.datetime.utcnow() - datetime.timedelta(seconds=90)
-            
-            # Сначала получаем всех активных пользователей противоположного пола
-            query = session.query(ActiveUser, User).join(
-                User, ActiveUser.user_id == User.user_id
-            ).filter(
-                ActiveUser.user_id != user_id,         # Исключаем самого пользователя
-                ActiveUser.is_searching == True,       # Только в активном поиске
-                User.gender == target_gender           # Только противоположный пол
-            )
+            # Время 90 секунд назад
+            ninety_secs_ago = datetime.datetime.utcnow() - datetime.timedelta(seconds=90)
             
             # Получаем ID пользователей с недавними матчами
             recent_matches_ids = []
-
-            # Проверяем запись в таблице MatchHistory
-            recent_matches = session.query(MatchHistory).filter(
-                ((MatchHistory.user1_id == user_id) | (MatchHistory.user2_id == user_id)),
-                MatchHistory.ended_at > thirty_secs_ago
+            
+            # Получаем записи где пользователь был user1_id
+            recent_matches_as_user1 = session.query(MatchHistory).filter(
+                MatchHistory.user1_id == user_id,
+                MatchHistory.ended_at > ninety_secs_ago
             ).all()
-
-            # Собираем ID других пользователей
-            for match in recent_matches:
-                if match.user1_id == user_id:
-                    recent_matches_ids.append(match.user2_id)
-                else:
-                    recent_matches_ids.append(match.user1_id)
-
-            # Применяем фильтр к запросу
+            
+            # Получаем записи где пользователь был user2_id
+            recent_matches_as_user2 = session.query(MatchHistory).filter(
+                MatchHistory.user2_id == user_id,
+                MatchHistory.ended_at > ninety_secs_ago
+            ).all()
+            
+            # Собираем ID других пользователей из полученных записей
+            for match in recent_matches_as_user1:
+                recent_matches_ids.append(match.user2_id)
+                
+            for match in recent_matches_as_user2:
+                recent_matches_ids.append(match.user1_id)
+            
+            # Получаем список активных пользователей противоположного пола
+            query = session.query(ActiveUser, User).join(
+                User, ActiveUser.user_id == User.user_id
+            ).filter(
+                ActiveUser.user_id != user_id,  # Исключаем самого пользователя
+                ActiveUser.is_searching == True,  # Только в активном поиске
+                User.gender == target_gender  # Только противоположный пол
+            )
+            
+            # Добавляем фильтр для исключения недавних матчей
             if recent_matches_ids:
                 query = query.filter(~ActiveUser.user_id.in_(recent_matches_ids))
-            
+                
             # Получаем результаты запроса
             active_users = query.all()
             
@@ -1377,9 +1407,13 @@ async def create_instant_match(user_id: int, matched_id: int) -> bool:
             except Exception as e:
                 logger.error(f"Ошибка при удалении сообщений о поиске: {e}")
             
-            # Формируем кликабельные ссылки на профили
-            user_link = f"[{user.name}](tg://user?id={user_id})"
-            matched_link = f"[{matched_user.name}](tg://user?id={matched_id})"
+            # Получаем рейтинги пользователей
+            user_rating = await get_user_rating(user_id)
+            matched_user_rating = await get_user_rating(matched_id)
+            
+            # Формируем кликабельные ссылки на профили с рейтингами
+            user_link = f"[{user.name} ⭐{user_rating}](tg://user?id={user_id})"
+            matched_link = f"[{matched_user.name} ⭐{matched_user_rating}](tg://user?id={matched_id})"
             
             try:
                 # Создаем клавиатуры с кнопками для чата и прекращения общения
@@ -1437,13 +1471,13 @@ async def create_instant_match(user_id: int, matched_id: int) -> bool:
                     session.add(matched_video_db)
                     session.commit()
                 
-                # Отправляем сообщение о матче первому пользователю
+                # Отправляем сообщение о завершении общения первому пользователю
                 user_message = await bot.send_message(
                     user_id,
-                    f"🎉 It's a match! You've been matched with {matched_link}!",
-                    parse_mode="Markdown",
+                    f"Communication has ended. You can now search for new matches.\nPlease rate your interlocutor using the buttons below.",
                     reply_markup=user_chat_keyboard
                 )
+                
                 # Сохраняем сообщение в БД
                 user_message_db = DBMessage(
                     user_id=user_id,
@@ -1451,19 +1485,20 @@ async def create_instant_match(user_id: int, matched_id: int) -> bool:
                 )
                 session.add(user_message_db)
                 
-                # Отправляем сообщение о матче второму пользователю
+                # Отправляем сообщение о завершении общения второму пользователю
                 matched_message = await bot.send_message(
                     matched_id,
-                    f"🎉 It's a match! You've been matched with {user_link}!",
-                    parse_mode="Markdown",
+                    f"Communication has ended. You can now search for new matches.\nPlease rate your interlocutor using the buttons below.",
                     reply_markup=matched_chat_keyboard
                 )
+                
                 # Сохраняем сообщение в БД
                 matched_message_db = DBMessage(
                     user_id=matched_id,
                     message_id=matched_message.message_id
                 )
                 session.add(matched_message_db)
+                session.commit()
                 
                 session.commit()
                 logger.info(f"Создан мгновенный матч между пользователями {user_id} и {matched_id}")
@@ -1538,49 +1573,38 @@ async def end_communication_callback(callback: types.CallbackQuery, state: FSMCo
                 for msg in bot_messages:
                     try:
                         await bot.delete_message(msg.user_id, msg.message_id)
-                        session.delete(msg)
                     except Exception as e:
-                        logger.error(f"Ошибка при удалении сообщения {msg.message_id}: {e}")
+                        logger.error(f"Error deleting message {msg.message_id} for user {msg.user_id}: {e}")
                 
                 session.commit()
                 
-                # Отправляем сообщение о возврате в главное меню обоим пользователям
-                for user_id in [callback.from_user.id, matched_id]:
-                    # Формируем разный текст сообщения в зависимости от того, кто нажал кнопку
-                    if user_id == callback.from_user.id:
-                        # Для того, кто нажал кнопку - стандартное сообщение
-                        message_text = "You can now search for new matches!"
-                    else:
-                        # Для того, с кем прекращается общение - сообщение с именем
-                        message_text = f"Unfortunately, {current_user.name} decided to end communication. You can now search for new matches!"
-                    
-                    # Создаем inline клавиатуру с кнопками от 1 до 5
-                    rating_keyboard = InlineKeyboardMarkup(
-                        inline_keyboard=[
-                            [
-                                InlineKeyboardButton(text="1", callback_data=f"rate_{user_id}_1"),
-                                InlineKeyboardButton(text="2", callback_data=f"rate_{user_id}_2"),
-                                InlineKeyboardButton(text="3", callback_data=f"rate_{user_id}_3"),
-                                InlineKeyboardButton(text="4", callback_data=f"rate_{user_id}_4"),
-                                InlineKeyboardButton(text="5", callback_data=f"rate_{user_id}_5")
-                            ]
-                        ]
-                    )
-                    
-                    menu_message = await bot.send_message(
-                        user_id,
-                        message_text,
-                        reply_markup=rating_keyboard
-                    )
-                    
-                    # Сохраняем новое сообщение в БД
-                    with SessionLocal() as msg_session:
-                        bot_message = DBMessage(
-                            user_id=user_id,
-                            message_id=menu_message.message_id
-                        )
-                        msg_session.add(bot_message)
-                        msg_session.commit()
+                # Отправляем сообщение о завершении общения обоим пользователям
+                user_message = await callback.bot.send_message(
+                    callback.from_user.id,
+                    f"Communication has ended. You can now search for new matches.\nPlease rate your interlocutor using the buttons below.",
+                    reply_markup=create_rating_keyboard(callback.from_user.id, matched_id)
+                )
+                
+                # Сохраняем сообщение в БД
+                user_message_db = DBMessage(
+                    user_id=callback.from_user.id,
+                    message_id=user_message.message_id
+                )
+                session.add(user_message_db)
+                
+                matched_message = await callback.bot.send_message(
+                    matched_id,
+                    f"Communication has ended. You can now search for new matches.\nPlease rate your interlocutor using the buttons below.",
+                    reply_markup=create_rating_keyboard(matched_id, callback.from_user.id)
+                )
+                
+                # Сохраняем сообщение в БД
+                matched_message_db = DBMessage(
+                    user_id=matched_id,
+                    message_id=matched_message.message_id
+                )
+                session.add(matched_message_db)
+                session.commit()
                 
             finally:
                 await bot.session.close()
@@ -1627,4 +1651,99 @@ async def check_for_new_matches():
                     await asyncio.sleep(1)
         except Exception as e:
             logger.error(f"Ошибка при проверке новых матчей: {e}")
-            traceback.print_exc() 
+            traceback.print_exc()
+
+async def get_user_rating(user_id: int) -> float:
+    """Получает средний рейтинг пользователя"""
+    with SessionLocal() as session:
+        try:
+            # Получаем все рейтинги пользователя
+            ratings = session.query(UserRating.rating).filter(
+                UserRating.user_id == user_id
+            ).all()
+            
+            if not ratings:
+                return 0.0
+            
+            # Вычисляем среднее значение
+            total_sum = sum(rating[0] for rating in ratings)
+            return round(total_sum / len(ratings), 1)  # Округляем до 1 десятичного знака
+        except Exception as e:
+            logger.error(f"Ошибка при получении рейтинга пользователя {user_id}: {e}")
+            return 0.0
+
+async def save_user_rating(user_id: int, rated_by_id: int, rating: int) -> bool:
+    """Сохраняет рейтинг пользователя"""
+    with SessionLocal() as session:
+        try:
+            # Проверяем, существует ли уже оценка от этого пользователя
+            existing_rating = session.query(UserRating).filter(
+                UserRating.user_id == user_id,
+                UserRating.rated_by_id == rated_by_id
+            ).first()
+            
+            if existing_rating:
+                # Обновляем существующую оценку
+                existing_rating.rating = rating
+                existing_rating.created_at = datetime.datetime.utcnow()
+            else:
+                # Создаем новую запись рейтинга
+                new_rating = UserRating(
+                    user_id=user_id,
+                    rated_by_id=rated_by_id,
+                    rating=rating
+                )
+                session.add(new_rating)
+            
+            session.commit()
+            logger.info(f"Пользователь {rated_by_id} поставил рейтинг {rating} пользователю {user_id}")
+            return True
+        except Exception as e:
+            logger.error(f"Ошибка при сохранении рейтинга: {e}")
+            traceback.print_exc()
+            return False
+
+@router.callback_query(F.data.startswith("rate_"))
+async def rate_user_callback(callback: types.CallbackQuery, state: FSMContext):
+    """Обработчик кнопок рейтинга после завершения общения"""
+    try:
+        # Получаем данные из callback_data: rate_USER_ID_RATING
+        parts = callback.data.split("_")
+        rated_user_id = int(parts[2])
+        rating = int(parts[3])
+        
+        logger.info(f"Пользователь {callback.from_user.id} оценил пользователя {rated_user_id} на {rating}")
+        
+        # Сохраняем рейтинг в базу данных
+        await save_user_rating(rated_user_id, callback.from_user.id, rating)
+        
+        # Удаляем сообщение с кнопками рейтинга
+        await callback.message.delete()
+        
+        # Отправляем сообщение с благодарностью за оценку и новым средним рейтингом оцененного пользователя
+        avg_rating = await get_user_rating(rated_user_id)
+        
+        thank_message = await callback.bot.send_message(
+            callback.message.chat.id,
+            f"Thank you for your rating! You can now search for new matches.",
+            reply_markup=main_menu_keyboard
+        )
+        
+        # Сохраняем сообщение в БД
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=callback.message.chat.id,
+                message_id=thank_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
+        
+        await callback.answer(f"Rating saved! Current average rating: {avg_rating}")
+        
+        # Устанавливаем состояние редактирования профиля
+        await state.set_state(UserForm.edit_profile)
+        
+    except Exception as e:
+        logger.error(f"Ошибка при обработке рейтинга: {e}")
+        traceback.print_exc()
+        await callback.answer("An error occurred while saving your rating.") 
