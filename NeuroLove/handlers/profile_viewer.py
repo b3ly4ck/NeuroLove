@@ -1,6 +1,6 @@
 from aiogram import Router, types, F
 from aiogram.fsm.context import FSMContext
-from db.users_db import SessionLocal, User, Message as DBMessage, ViewedProfile, Like, ActiveUser, ActiveMatch
+from db.users_db import SessionLocal, User, Message as DBMessage, ViewedProfile, Like, ActiveUser, ActiveMatch, MatchHistory
 from utils.message_cleaner import clean_messages
 from handlers.shared import UserForm, profile_completion_keyboard, main_menu_keyboard, search_mode_keyboard
 from bot import TOKEN, logger
@@ -1280,14 +1280,40 @@ async def find_instant_match(user_id: int) -> int:
             # Определяем противоположный пол
             target_gender = "Female" if current_user.gender == "Male" else "Male"
             
-            # Получаем список активных пользователей противоположного пола
-            active_users = session.query(ActiveUser, User).join(
+            # Время 30 секунд назад
+            thirty_secs_ago = datetime.datetime.utcnow() - datetime.timedelta(seconds=90)
+            
+            # Сначала получаем всех активных пользователей противоположного пола
+            query = session.query(ActiveUser, User).join(
                 User, ActiveUser.user_id == User.user_id
             ).filter(
-                ActiveUser.user_id != user_id,  # Исключаем самого пользователя
-                ActiveUser.is_searching == True,  # Только в активном поиске
-                User.gender == target_gender  # Только противоположный пол
+                ActiveUser.user_id != user_id,         # Исключаем самого пользователя
+                ActiveUser.is_searching == True,       # Только в активном поиске
+                User.gender == target_gender           # Только противоположный пол
+            )
+            
+            # Получаем ID пользователей с недавними матчами
+            recent_matches_ids = []
+
+            # Проверяем запись в таблице MatchHistory
+            recent_matches = session.query(MatchHistory).filter(
+                ((MatchHistory.user1_id == user_id) | (MatchHistory.user2_id == user_id)),
+                MatchHistory.ended_at > thirty_secs_ago
             ).all()
+
+            # Собираем ID других пользователей
+            for match in recent_matches:
+                if match.user1_id == user_id:
+                    recent_matches_ids.append(match.user2_id)
+                else:
+                    recent_matches_ids.append(match.user1_id)
+
+            # Применяем фильтр к запросу
+            if recent_matches_ids:
+                query = query.filter(~ActiveUser.user_id.in_(recent_matches_ids))
+            
+            # Получаем результаты запроса
+            active_users = query.all()
             
             if not active_users:
                 logger.info(f"Активные пользователи для матча с {user_id} не найдены")
@@ -1478,6 +1504,16 @@ async def end_communication_callback(callback: types.CallbackQuery, state: FSMCo
             # Обновляем запись о матче
             active_match.ended_by_user_id = callback.from_user.id
             active_match.ended_at = datetime.datetime.utcnow()
+            
+            # Сохраняем матч в историю
+            match_history = MatchHistory(
+                user1_id=active_match.user1_id,
+                user2_id=active_match.user2_id,
+                matched_at=active_match.created_at,
+                ended_by_user_id=callback.from_user.id,
+                ended_at=datetime.datetime.utcnow()
+            )
+            session.add(match_history)
             session.commit()
             
             # Получаем данные пользователей

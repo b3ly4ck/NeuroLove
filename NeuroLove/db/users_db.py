@@ -69,3 +69,13 @@ class ActiveMatch(Base):
     created_at = Column(DateTime, default=datetime.datetime.utcnow)  # Время создания матча
     ended_by_user_id = Column(BigInteger, nullable=True)  # ID пользователя, который закончил общение
     ended_at = Column(DateTime, nullable=True)  # Время окончания общения
+
+class MatchHistory(Base):
+    __tablename__ = 'match_history'
+    
+    id = Column(Integer, primary_key=True)
+    user1_id = Column(BigInteger, nullable=False)  # ID первого пользователя
+    user2_id = Column(BigInteger, nullable=False)  # ID второго пользователя
+    matched_at = Column(DateTime, default=datetime.datetime.utcnow)  # Время создания матча
+    ended_by_user_id = Column(BigInteger, nullable=True)  # ID пользователя, который закончил общение
+    ended_at = Column(DateTime, nullable=True)  # Время окончания общения
