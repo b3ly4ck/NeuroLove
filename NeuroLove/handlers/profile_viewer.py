@@ -1122,8 +1122,8 @@ async def find_match_handler(message: types.Message, state: FSMContext):
     # Очищаем старые сообщения
     await clean_messages(message.bot, message.chat.id, message.message_id)
     
-    # Активируем режим поиска для пользователя
-    activated = await activate_search_mode(message.from_user.id)
+    # Активируем режим поиска для пользователя с типом "random"
+    activated = await activate_search_mode(message.from_user.id, "random")
     if not activated:
         sent_message = await message.answer(
             "Error activating search mode. Please try again.",
@@ -1142,7 +1142,7 @@ async def find_match_handler(message: types.Message, state: FSMContext):
     
     # Отправляем сообщение о начале поиска
     searching_message = await message.answer(
-        "🔍 Searching for a match..."
+        "🔍 Searching for a random match..."
     )
     
     # Сохраняем сообщение о поиске
@@ -1154,8 +1154,8 @@ async def find_match_handler(message: types.Message, state: FSMContext):
         session.add(bot_message)
         session.commit()
     
-    # Ищем мгновенный матч
-    matched_id = await find_instant_match(message.from_user.id)
+    # Ищем мгновенный матч с типом "random"
+    matched_id = await find_instant_match(message.from_user.id, "random")
     
     if not matched_id:
         # Создаем inline клавиатуру для отмены поиска
@@ -1167,7 +1167,93 @@ async def find_match_handler(message: types.Message, state: FSMContext):
         
         # Если матч не найден, отправляем сообщение об ожидании
         waiting_message = await message.answer(
-            "👀 You are now in the search mode. You will be notified when we find a match for you!",
+            "👀 You are now in the random search mode. You will be notified when we find a match for you!",
+            reply_markup=cancel_search_keyboard
+        )
+        
+        # Сохраняем сообщение об ожидании
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=waiting_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
+        
+        # Удаляем сообщение о поиске
+        try:
+            await message.bot.delete_message(message.chat.id, searching_message.message_id)
+            # Удаляем запись из БД
+            with SessionLocal() as session:
+                session.query(DBMessage).filter(
+                    DBMessage.user_id == message.chat.id,
+                    DBMessage.message_id == searching_message.message_id
+                ).delete()
+                session.commit()
+        except Exception as e:
+            logger.error(f"Ошибка при удалении сообщения о поиске: {e}")
+
+@router.message(UserForm.edit_profile, F.text == "Match by Interests")
+async def find_match_by_interests_handler(message: types.Message, state: FSMContext):
+    """Обработчик кнопки поиска матча по интересам"""
+    # Сохраняем сообщение пользователя "Match by Interests" в базу данных
+    with SessionLocal() as session:
+        user_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=message.message_id
+        )
+        session.add(user_message)
+        session.commit()
+
+    # Очищаем старые сообщения
+    await clean_messages(message.bot, message.chat.id, message.message_id)
+    
+    # Активируем режим поиска для пользователя с типом "interests"
+    activated = await activate_search_mode(message.from_user.id, "interests")
+    if not activated:
+        sent_message = await message.answer(
+            "Error activating search mode. Please try again.",
+            reply_markup=main_menu_keyboard
+        )
+        
+        # Сохраняем сообщение об ошибке
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=sent_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
+        return
+    
+    # Отправляем сообщение о начале поиска
+    searching_message = await message.answer(
+        "🔍 Searching for a match by interests..."
+    )
+    
+    # Сохраняем сообщение о поиске
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=searching_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
+    
+    # Ищем мгновенный матч с типом "interests"
+    matched_id = await find_instant_match(message.from_user.id, "interests")
+    
+    if not matched_id:
+        # Создаем inline клавиатуру для отмены поиска
+        cancel_search_keyboard = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text="Cancel Search", callback_data="cancel_search")]
+            ]
+        )
+        
+        # Если матч не найден, отправляем сообщение об ожидании
+        waiting_message = await message.answer(
+            "👀 You are now in the interests search mode. You will be notified when we find a match for you!",
             reply_markup=cancel_search_keyboard
         )
         
@@ -1224,8 +1310,8 @@ async def cancel_search_callback(callback: types.CallbackQuery, state: FSMContex
     # Возвращаемся в состояние редактирования профиля
     await state.set_state(UserForm.edit_profile)
 
-async def activate_search_mode(user_id: int) -> bool:
-    """Активирует режим поиска для пользователя"""
+async def activate_search_mode(user_id: int, search_type: str = "random") -> bool:
+    """Активирует режим поиска для пользователя с указанным типом поиска"""
     with SessionLocal() as session:
         try:
             # Проверяем, существует ли пользователь
@@ -1240,17 +1326,19 @@ async def activate_search_mode(user_id: int) -> bool:
             if active_user:
                 # Обновляем существующую запись
                 active_user.is_searching = True
+                active_user.search_type = search_type
                 active_user.activated_at = datetime.datetime.utcnow()
             else:
                 # Создаем новую запись
                 active_user = ActiveUser(
                     user_id=user_id,
-                    is_searching=True
+                    is_searching=True,
+                    search_type=search_type
                 )
                 session.add(active_user)
             
             session.commit()
-            logger.info(f"Пользователь {user_id} активировал режим поиска")
+            logger.info(f"Пользователь {user_id} активировал режим поиска типа {search_type}")
             return True
         except Exception as e:
             logger.error(f"Ошибка при активации режима поиска для пользователя {user_id}: {e}")
@@ -1278,9 +1366,10 @@ async def deactivate_search_mode(user_id: int) -> bool:
             traceback.print_exc()
             return False
 
-async def find_instant_match(user_id: int) -> int:
+async def find_instant_match(user_id: int, search_type: str = "random") -> int:
     """
     Ищет мгновенный матч для пользователя среди активных пользователей противоположного пола
+    и того же типа поиска
     Возвращает ID подходящего пользователя или None, если матч не найден
     """
     with SessionLocal() as session:
@@ -1329,12 +1418,13 @@ async def find_instant_match(user_id: int) -> int:
             for match in recent_matches_as_user2:
                 recent_matches_ids.append(match.user1_id)
             
-            # Получаем список активных пользователей противоположного пола
+            # Получаем список активных пользователей противоположного пола и того же типа поиска
             query = session.query(ActiveUser, User).join(
                 User, ActiveUser.user_id == User.user_id
             ).filter(
                 ActiveUser.user_id != user_id,  # Исключаем самого пользователя
                 ActiveUser.is_searching == True,  # Только в активном поиске
+                ActiveUser.search_type == search_type,  # Только с тем же типом поиска
                 User.gender == target_gender  # Только противоположный пол
             )
             
@@ -1346,12 +1436,12 @@ async def find_instant_match(user_id: int) -> int:
             active_users = query.all()
             
             if not active_users:
-                logger.info(f"Активные пользователи для матча с {user_id} не найдены")
+                logger.info(f"Активные пользователи для матча с {user_id} (тип поиска: {search_type}) не найдены")
                 return None
             
             # Выбираем случайного пользователя из списка
             matched_user = random.choice(active_users)
-            logger.info(f"Найден мгновенный матч для {user_id}: {matched_user[0].user_id}")
+            logger.info(f"Найден мгновенный матч для {user_id} (тип поиска: {search_type}): {matched_user[0].user_id}")
             
             return matched_user[0].user_id
         except Exception as e:
@@ -1374,6 +1464,11 @@ async def create_instant_match(user_id: int, matched_id: int) -> bool:
             if not user or not matched_user:
                 logger.error(f"Один из пользователей не найден при создании матча: {user_id} - {matched_id}")
                 return False
+            
+            # Получаем тип поиска
+            active_user = session.query(ActiveUser).filter(ActiveUser.user_id == user_id).first()
+            search_type = active_user.search_type if active_user else "random"
+            search_type_text = "by interests" if search_type == "interests" else "random"
             
             # Создаем запись о матче
             active_match = ActiveMatch(
@@ -1398,7 +1493,6 @@ async def create_instant_match(user_id: int, matched_id: int) -> bool:
                 for msg in search_messages:
                     try:
                         await bot.delete_message(msg.user_id, msg.message_id)
-                        session.delete(msg)
                     except Exception as e:
                         logger.error(f"Ошибка при удалении сообщения {msg.message_id}: {e}")
                 
@@ -1471,10 +1565,11 @@ async def create_instant_match(user_id: int, matched_id: int) -> bool:
                     session.add(matched_video_db)
                     session.commit()
                 
-                # Отправляем сообщение о завершении общения первому пользователю
+                # Отправляем сообщение о матче первому пользователю
                 user_message = await bot.send_message(
                     user_id,
-                    f"Communication has ended. You can now search for new matches.\nPlease rate your interlocutor using the buttons below.",
+                    f"🎉 It's a {search_type_text} match! You've been matched with {matched_link}!",
+                    parse_mode="Markdown",
                     reply_markup=user_chat_keyboard
                 )
                 
@@ -1485,10 +1580,11 @@ async def create_instant_match(user_id: int, matched_id: int) -> bool:
                 )
                 session.add(user_message_db)
                 
-                # Отправляем сообщение о завершении общения второму пользователю
+                # Отправляем сообщение о матче второму пользователю
                 matched_message = await bot.send_message(
                     matched_id,
-                    f"Communication has ended. You can now search for new matches.\nPlease rate your interlocutor using the buttons below.",
+                    f"🎉 It's a {search_type_text} match! You've been matched with {user_link}!",
+                    parse_mode="Markdown",
                     reply_markup=matched_chat_keyboard
                 )
                 
@@ -1634,21 +1730,30 @@ async def check_for_new_matches():
             if len(active_users) < 2:
                 return
             
-            # Обрабатываем каждого пользователя
-            for active_user in active_users:
-                # Проверяем, все ещё в режиме поиска
-                if not active_user.is_searching:
+            # Сначала группируем пользователей по типу поиска
+            random_users = [user for user in active_users if user.search_type == "random"]
+            interests_users = [user for user in active_users if user.search_type == "interests"]
+            
+            # Обрабатываем каждую группу отдельно
+            for search_type, users in [("random", random_users), ("interests", interests_users)]:
+                if len(users) < 2:  # Нужно минимум 2 пользователя для матча
                     continue
-                
-                # Ищем матч для пользователя
-                matched_id = await find_instant_match(active_user.user_id)
-                
-                if matched_id:
-                    # Если матч найден, создаем мгновенный матч
-                    await create_instant_match(active_user.user_id, matched_id)
                     
-                    # Делаем небольшую паузу, чтобы не перегружать систему
-                    await asyncio.sleep(1)
+                # Обрабатываем каждого пользователя в группе
+                for active_user in users:
+                    # Проверяем, все ещё в режиме поиска
+                    if not active_user.is_searching:
+                        continue
+                    
+                    # Ищем матч для пользователя с учетом типа поиска
+                    matched_id = await find_instant_match(active_user.user_id, search_type)
+                    
+                    if matched_id:
+                        # Если матч найден, создаем мгновенный матч
+                        await create_instant_match(active_user.user_id, matched_id)
+                        
+                        # Делаем небольшую паузу, чтобы не перегружать систему
+                        await asyncio.sleep(1)
         except Exception as e:
             logger.error(f"Ошибка при проверке новых матчей: {e}")
             traceback.print_exc()

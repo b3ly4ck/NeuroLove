@@ -58,6 +58,7 @@ class ActiveUser(Base):
     id = Column(Integer, primary_key=True)
     user_id = Column(BigInteger, nullable=False, unique=True)  # ID активного пользователя
     is_searching = Column(Boolean, default=True)  # Флаг активного поиска
+    search_type = Column(String, default="random")  # Тип поиска: random, interests
     activated_at = Column(DateTime, default=datetime.datetime.utcnow)  # Время активации поиска
 
 class ActiveMatch(Base):

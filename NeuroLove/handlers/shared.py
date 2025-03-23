@@ -53,6 +53,7 @@ edit_profile_keyboard = types.ReplyKeyboardMarkup(
 main_menu_keyboard = types.ReplyKeyboardMarkup(
     keyboard=[
         [types.KeyboardButton(text="Find Match")],
+        [types.KeyboardButton(text="Match by Interests")],
         [types.KeyboardButton(text="View My Profile")]
     ],
     resize_keyboard=True
