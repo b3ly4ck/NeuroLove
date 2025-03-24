@@ -13,9 +13,13 @@ import random
 from sqlalchemy import func
 import traceback
 import datetime
+from asyncio import Semaphore
 
 logger = logging.getLogger(__name__)
 router = Router()
+
+# Глобальный семафор для контроля количества одновременных матчингов
+MATCH_SEMAPHORE = Semaphore(4)  # Ограничение в 4 потока (по числу ядер процессора)
 
 # Клавиатуры для рейтинга собеседника
 # Функция для создания клавиатуры рейтинга с разными ID пользователей
@@ -1953,64 +1957,6 @@ async def end_communication_callback(callback: types.CallbackQuery, state: FSMCo
         traceback.print_exc()
         await callback.answer("An error occurred. Please try again.")
 
-# Периодическая задача для проверки новых пользователей и создания матчей
-async def check_for_new_matches():
-    """Периодически проверяет наличие новых пользователей для создания матчей"""
-    with SessionLocal() as session:
-        try:
-            # Получаем всех активных пользователей в режиме поиска
-            active_users = session.query(ActiveUser).filter(
-                ActiveUser.is_searching == True
-            ).all()
-            
-            # Если меньше 2 активных пользователей, выходим
-            if len(active_users) < 2:
-                return
-            
-            # Сначала группируем пользователей по типу поиска
-            random_users = [user for user in active_users if user.search_type == "random"]
-            interests_users = [user for user in active_users if user.search_type == "interests"]
-            
-            # Обрабатываем сначала случайный поиск
-            if len(random_users) >= 2:  # Нужно минимум 2 пользователя для матча
-                for active_user in random_users:
-                    # Проверяем, все ещё в режиме поиска
-                    if not active_user.is_searching:
-                        continue
-                    
-                    # Ищем матч для пользователя с типом "random"
-                    matched_id = await find_instant_match(active_user.user_id, "random")
-                    
-                    if matched_id:
-                        # Если матч найден, создаем мгновенный матч
-                        await create_instant_match(active_user.user_id, matched_id)
-                        
-                        # Делаем небольшую паузу, чтобы не перегружать систему
-                        await asyncio.sleep(1)
-            
-            # Затем обрабатываем поиск по интересам
-            if len(interests_users) >= 2:  # Нужно минимум 2 пользователя для матча
-                # Сортируем пользователей по времени активации (кто дольше в поиске, тот в приоритете)
-                interests_users.sort(key=lambda x: x.activated_at)
-                
-                for active_user in interests_users:
-                    # Проверяем, все ещё в режиме поиска
-                    if not active_user.is_searching:
-                        continue
-                    
-                    # Используем специальную функцию для поиска по интересам
-                    matched_id = await match_by_interests(active_user.user_id)
-                    
-                    if matched_id:
-                        # Если матч найден, создаем мгновенный матч
-                        await create_instant_match(active_user.user_id, matched_id)
-                        
-                        # Делаем небольшую паузу, чтобы не перегружать систему
-                        await asyncio.sleep(1)
-        except Exception as e:
-            logger.error(f"Ошибка при проверке новых матчей: {e}")
-            traceback.print_exc()
-
 async def get_user_rating(user_id: int) -> float:
     """Получает средний рейтинг пользователя"""
     with SessionLocal() as session:
@@ -2105,3 +2051,86 @@ async def rate_user_callback(callback: types.CallbackQuery, state: FSMContext):
         logger.error(f"Ошибка при обработке рейтинга: {e}")
         traceback.print_exc()
         await callback.answer("An error occurred while saving your rating.") 
+
+async def process_user_match(user_id, search_type):
+    """
+    Обрабатывает поиск матча для одного пользователя.
+    Вынесено в отдельную функцию для запуска в отдельном потоке.
+    """
+    try:
+        async with MATCH_SEMAPHORE:  # Используем семафор для ограничения параллельных выполнений
+            logger.info(f"Начинаю обработку матча для пользователя {user_id} с типом поиска {search_type}")
+            
+            if search_type == "random":
+                matched_id = await find_instant_match(user_id)
+            elif search_type == "interests":
+                matched_id = await match_by_interests(user_id)
+            else:
+                logger.error(f"Неизвестный тип поиска {search_type} для пользователя {user_id}")
+                return None
+                
+            if matched_id:
+                logger.info(f"Найден матч: {user_id} - {matched_id}")
+                try:
+                    await create_active_match(user_id, matched_id)
+                    logger.info(f"Создан активный матч: {user_id} - {matched_id}")
+                except Exception as e:
+                    logger.error(f"Ошибка при создании активного матча {user_id} - {matched_id}: {e}")
+            else:
+                logger.info(f"Не найден матч для пользователя {user_id}")
+    except Exception as e:
+        logger.error(f"Ошибка при обработке матча для пользователя {user_id}: {e}")
+        import traceback
+        traceback.print_exc()
+
+async def check_for_new_matches():
+    """Периодически проверяет и создает новые матчи между пользователями"""
+    try:
+        # Получаем всех активных пользователей, сгруппированных по типу поиска
+        with SessionLocal() as session:
+            # Получаем всех активных пользователей
+            active_users = session.query(ActiveUser).filter(
+                ActiveUser.is_searching == True
+            ).all()
+            
+            if not active_users:
+                logger.info("Нет активных пользователей для матчинга")
+                return
+                
+            # Группируем пользователей по типу поиска
+            users_by_search_type = {}
+            for user in active_users:
+                if user.search_type not in users_by_search_type:
+                    users_by_search_type[user.search_type] = []
+                users_by_search_type[user.search_type].append(user)
+                
+            # Создаем список задач для обработки каждого пользователя
+            tasks = []
+            
+            # Обрабатываем пользователей с типом поиска "random"
+            random_users = users_by_search_type.get("random", [])
+            if len(random_users) >= 2:  # Для случайного матчинга нужно минимум 2 пользователя
+                logger.info(f"Найдено {len(random_users)} пользователей с типом поиска 'random'")
+                # Добавляем задачи для каждого пользователя с типом "random"
+                for user in random_users:
+                    tasks.append(process_user_match(user.user_id, "random"))
+            
+            # Обрабатываем пользователей с типом поиска "interests"
+            interest_users = users_by_search_type.get("interests", [])
+            if interest_users:
+                logger.info(f"Найдено {len(interest_users)} пользователей с типом поиска 'interests'")
+                # Сортируем пользователей по времени активации (сначала те, кто дольше в поиске)
+                interest_users.sort(key=lambda x: x.activated_at)
+                # Добавляем задачи для каждого пользователя с типом "interests"
+                for user in interest_users:
+                    tasks.append(process_user_match(user.user_id, "interests"))
+            
+            # Запускаем все задачи и ждем их завершения
+            if tasks:
+                await asyncio.gather(*tasks)
+                logger.info(f"Завершена обработка {len(tasks)} задач на поиск матчей")
+            
+    except Exception as e:
+        logger.error(f"Ошибка в check_for_new_matches: {e}")
+        import traceback
+        traceback.print_exc()
