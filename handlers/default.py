@@ -25,6 +25,7 @@ from utils.face_detection import detect_faces_in_video
 from utils.nudity_detection import detect_nudity_in_video
 from utils.stats import get_users_statistics
 from bot import bot, ADMIN_ID, STATS_GROUP_ID, STATS_TOPIC_ID  # Добавляем импорт необходимых констант
+from utils.speech_utils import transcribe_video_note
 
 # В начало файла после импортов добавляем создание временных директорий
 # Создаем временные директории
@@ -297,6 +298,18 @@ async def media_handler(message: types.Message, state: FSMContext):
         session.commit()
 
     if message.voice:
+        # Транскрибируем голосовое сообщение
+        try:
+            from utils.speech_utils import transcribe_voice_message
+            transcription = await transcribe_voice_message(message, state)
+            if transcription:
+                print(f"\n[ТРАНСКРИБАЦИЯ ГОЛОСА] Пользователь {message.from_user.id}: {transcription}\n")
+            else:
+                print(f"\n[ТРАНСКРИБАЦИЯ ГОЛОСА] Не удалось транскрибировать голосовое сообщение пользователя {message.from_user.id}\n")
+        except Exception as e:
+            logger.error(f"Ошибка при транскрибации голосового сообщения: {e}")
+            print(f"\n[ТРАНСКРИБАЦИЯ ГОЛОСА] Ошибка: {str(e)}\n")
+        
         # Используем существующий обработчик голосовых сообщений
         logger.info("Получено голосовое сообщение в media_handler")
         voice_processed = await handle_voice(message)
@@ -444,6 +457,18 @@ async def media_handler(message: types.Message, state: FSMContext):
                 except Exception as e:
                     logger.error(f"Error deleting error message: {e}")
                 return
+                
+            # Видео прошло валидацию, теперь делаем транскрибацию
+            try:
+                from utils.speech_utils import transcribe_video_note
+                transcription = await transcribe_video_note(message, state)
+                if transcription:
+                    print(f"\n[ТРАНСКРИБАЦИЯ ВИДЕО] Пользователь {message.from_user.id}: {transcription}\n")
+                else:
+                    print(f"\n[ТРАНСКРИБАЦИЯ ВИДЕО] Не удалось транскрибировать видеосообщение пользователя {message.from_user.id}\n")
+            except Exception as e:
+                logger.error(f"Ошибка при транскрибации видеосообщения: {e}")
+                print(f"\n[ТРАНСКРИБАЦИЯ ВИДЕО] Ошибка: {str(e)}\n")
             
             # Удаляем оригинальное видео перед отправкой анкеты
             try:

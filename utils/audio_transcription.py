@@ -5,23 +5,26 @@ from moviepy.editor import VideoFileClip
 
 logger = logging.getLogger(__name__)
 
-# Initialize the ASR pipeline lazily to avoid loading it unnecessarily
-_asr_pipeline = None
+# Initialize the ASR model lazily to avoid loading it unnecessarily
+_asr_model = None
 
-def get_asr_pipeline():
-    """Get or initialize the ASR pipeline"""
-    global _asr_pipeline
+def get_asr_model():
+    """Get or initialize the faster-whisper ASR model"""
+    global _asr_model
     
-    if _asr_pipeline is None:
+    if _asr_model is None:
         try:
-            from transformers import pipeline
-            _asr_pipeline = pipeline("automatic-speech-recognition", model="openai/whisper-small")
-            logger.info("ASR pipeline initialized successfully")
+            from faster_whisper import WhisperModel
+            # Используем faster-whisper с моделью whisper-small
+            # Используем CPU вместо GPU
+            # compute_type="int8" для экономии памяти и ускорения на CPU
+            _asr_model = WhisperModel("small", device="cpu", compute_type="int8")
+            logger.info("Faster-Whisper ASR model initialized successfully on CPU")
         except Exception as e:
-            logger.error(f"Failed to initialize ASR pipeline: {e}")
+            logger.error(f"Failed to initialize Faster-Whisper ASR model: {e}")
             return None
     
-    return _asr_pipeline
+    return _asr_model
 
 async def extract_audio_from_video(video_path):
     """Extract audio from video and return the path to the audio file"""
@@ -63,22 +66,35 @@ async def extract_audio_from_video(video_path):
         return None
 
 async def transcribe_audio(audio_path):
-    """Transcribe audio file using Whisper model"""
+    """Transcribe audio file using Faster-Whisper model"""
     try:
         if not os.path.exists(audio_path):
             logger.error(f"Audio file does not exist: {audio_path}")
             return None
         
-        # Get ASR pipeline
-        asr_pipeline = get_asr_pipeline()
-        if asr_pipeline is None:
-            logger.error("ASR pipeline not available")
+        # Get ASR model
+        asr_model = get_asr_model()
+        if asr_model is None:
+            logger.error("ASR model not available")
             return None
         
         # Transcribe audio in a separate thread
         def _transcribe():
             try:
-                return asr_pipeline(audio_path)
+                # Используем параметры для ускорения транскрибирования:
+                # - beam_size=1 (вместо 5 по умолчанию) для более быстрого вывода
+                # - Убираем batch_size=8, так как он не поддерживается на CPU
+                segments, info = asr_model.transcribe(
+                    audio_path, 
+                    beam_size=1,
+                    temperature=0,
+                    best_of=1,
+                    vad_filter=True  # Добавляем фильтр голосовой активности для лучшего результата
+                )
+                
+                # Собираем все сегменты в один текст
+                transcription = " ".join([segment.text for segment in segments])
+                return transcription.strip()
             except Exception as e:
                 logger.error(f"Error during transcription: {e}")
                 return None
@@ -87,9 +103,8 @@ async def transcribe_audio(audio_path):
         result = await asyncio.to_thread(_transcribe)
         
         if result:
-            transcription = result.get("text", "").strip()
-            logger.info(f"Transcription result: {transcription}")
-            return transcription
+            logger.info(f"Transcription result: {result}")
+            return result
         else:
             logger.error(f"Transcription failed for: {audio_path}")
             return None
@@ -104,10 +119,13 @@ async def transcribe_video(video_path):
         # Extract audio from video
         audio_path = await extract_audio_from_video(video_path)
         if not audio_path:
+            logger.error(f"Не удалось извлечь аудио из видео: {video_path}")
             return None
         
-        # Transcribe audio
+        # Транскрибируем аудио
+        logger.info(f"Начинаем транскрибацию аудио: {audio_path}")
         transcription = await transcribe_audio(audio_path)
+        logger.info(f"Результат транскрибации: {transcription}")
         
         # Clean up temporary audio file
         try:

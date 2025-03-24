@@ -99,5 +99,7 @@ async def handle_voice(message: types.Message, state: FSMContext = None):
         
         return False
 
+# Удаляем обработчик для видеосообщений, так как теперь он интегрирован в основной обработчик
+
 def register_voice_handlers(dp):
     dp.include_router(router) 

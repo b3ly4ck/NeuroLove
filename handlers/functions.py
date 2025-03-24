@@ -124,36 +124,6 @@ async def voice_in_gender_handler(message: types.Message, state: FSMContext):
     error_message = await message.answer(
         "Please select your gender using the keyboard buttons (not a voice message)."
     )
-    
-    # Сохраняем сообщение об ошибке в БД
-    with SessionLocal() as session:
-        bot_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=error_message.message_id
-        )
-        session.add(bot_message)
-        session.commit()
-    
-    # Удаляем голосовое сообщение пользователя
-    try:
-        await message.delete()
-        logger.info(f"Удалено голосовое сообщение пользователя: {message.message_id}")
-    except Exception as e:
-        logger.error(f"Ошибка при удалении голосового сообщения: {e}")
-    
-    # Ждем 5 секунд и удаляем сообщение об ошибке
-    await asyncio.sleep(5)
-    try:
-        await error_message.delete()
-        # Удаляем запись из БД
-        with SessionLocal() as session:
-            session.query(DBMessage).filter(
-                DBMessage.user_id == message.chat.id,
-                DBMessage.message_id == error_message.message_id
-            ).delete()
-            session.commit()
-    except Exception as e:
-        logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
 
 # Обработчик видеосообщений в состоянии выбора гендера
 @router.message(UserForm.gender, F.video_note)
@@ -162,36 +132,6 @@ async def video_note_in_gender_handler(message: types.Message, state: FSMContext
     error_message = await message.answer(
         "Please select your gender using the keyboard buttons (not a video message)."
     )
-    
-    # Сохраняем сообщение об ошибке в БД
-    with SessionLocal() as session:
-        bot_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=error_message.message_id
-        )
-        session.add(bot_message)
-        session.commit()
-    
-    # Удаляем видеосообщение пользователя
-    try:
-        await message.delete()
-        logger.info(f"Удалено видеосообщение пользователя: {message.message_id}")
-    except Exception as e:
-        logger.error(f"Ошибка при удалении видеосообщения: {e}")
-    
-    # Ждем 5 секунд и удаляем сообщение об ошибке
-    await asyncio.sleep(5)
-    try:
-        await error_message.delete()
-        # Удаляем запись из БД
-        with SessionLocal() as session:
-            session.query(DBMessage).filter(
-                DBMessage.user_id == message.chat.id,
-                DBMessage.message_id == error_message.message_id
-            ).delete()
-            session.commit()
-    except Exception as e:
-        logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
 
 # Общий обработчик для всех остальных типов сообщений в состоянии выбора гендера
 @router.message(UserForm.gender)
@@ -500,76 +440,16 @@ async def video_in_media_handler(message: types.Message, state: FSMContext):
 async def voice_in_adult_handler(message: types.Message, state: FSMContext):
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
-        "Please use the buttons below to confirm your age (not a voice message)."
+        "Please confirm your age by clicking on the buttons above (not by sending a voice message)."
     )
-    
-    # Сохраняем сообщение об ошибке в БД
-    with SessionLocal() as session:
-        bot_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=error_message.message_id
-        )
-        session.add(bot_message)
-        session.commit()
-    
-    # Удаляем голосовое сообщение пользователя
-    try:
-        await message.delete()
-        logger.info(f"Удалено голосовое сообщение пользователя: {message.message_id}")
-    except Exception as e:
-        logger.error(f"Ошибка при удалении голосового сообщения: {e}")
-    
-    # Ждем 5 секунд и удаляем сообщение об ошибке
-    await asyncio.sleep(5)
-    try:
-        await error_message.delete()
-        # Удаляем запись из БД
-        with SessionLocal() as session:
-            session.query(DBMessage).filter(
-                DBMessage.user_id == message.chat.id,
-                DBMessage.message_id == error_message.message_id
-            ).delete()
-            session.commit()
-    except Exception as e:
-        logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
 
 # Обработчик видеосообщений в состоянии выбора совершеннолетия
 @router.message(UserForm.is_adult, F.video_note)
 async def video_note_in_adult_handler(message: types.Message, state: FSMContext):
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
-        "Please use the buttons below to confirm your age (not a video message)."
+        "Please confirm your age by clicking on the buttons above (not by sending a video)."
     )
-    
-    # Сохраняем сообщение об ошибке в БД
-    with SessionLocal() as session:
-        bot_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=error_message.message_id
-        )
-        session.add(bot_message)
-        session.commit()
-    
-    # Удаляем видеосообщение пользователя
-    try:
-        await message.delete()
-        logger.info(f"Удалено видеосообщение пользователя: {message.message_id}")
-    except Exception as e:
-        logger.error(f"Ошибка при удалении видеосообщения: {e}")
-    
-    # Ждем 5 секунд и удаляем сообщение об ошибке
-    await asyncio.sleep(5)
-    try:
-        await error_message.delete()
-        # Удаляем запись из БД
-        with SessionLocal() as session:
-            session.query(DBMessage).filter(
-                DBMessage.user_id == message.chat.id,
-                DBMessage.message_id == error_message.message_id
-            ).delete()
-            session.commit()
-    except Exception as e:
-        logger.error(f"Ошибка при удалении сообщения об ошибке: {e}")
 
 # Обработчик фото в состоянии выбора совершеннолетия
 @router.message(UserForm.is_adult, F.photo)
@@ -766,7 +646,7 @@ async def voice_in_photo_handler(message: types.Message, state: FSMContext):
 async def video_note_in_photo_handler(message: types.Message, state: FSMContext):
     # Отправляем сообщение об ошибке
     error_message = await message.answer(
-        "Please send a photo (not a video note)."
+        "Please send a photo (not a video message)."
     )
     
     # Сохраняем сообщение об ошибке в БД
