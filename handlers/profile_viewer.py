@@ -926,6 +926,23 @@ async def confirm_delete_profile_handler(message: types.Message, state: FSMConte
         with SessionLocal() as session:
             session.query(DBMessage).filter(DBMessage.user_id == user_id).delete()
             session.commit()
+            
+        # 3.5 Удаляем эмбединги пользователя
+        try:
+            from utils.embeddings import get_embedding_manager
+            embedding_manager = get_embedding_manager()
+            result = embedding_manager.delete_user_embedding(user_id)
+            logger.info(f"[ЭМБЕДИНГ] Удаление эмбединга для пользователя {user_id}: {'успешно' if result else 'не найден'}")
+        except Exception as e:
+            logger.error(f"[ЭМБЕДИНГ] Ошибка при удалении эмбединга: {e}")
+            
+        # 3.6 Удаляем транскрипции пользователя
+        try:
+            from utils.speech_utils import delete_user_transcriptions
+            result = delete_user_transcriptions(user_id)
+            logger.info(f"[ТРАНСКРИПЦИЯ] Удаление транскрипций для пользователя {user_id}: {'успешно' if result else 'ошибка'}")
+        except Exception as e:
+            logger.error(f"[ТРАНСКРИПЦИЯ] Ошибка при удалении транскрипций: {e}")
         
         # 4. Удаляем профиль пользователя
         with SessionLocal() as session:

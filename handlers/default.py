@@ -25,7 +25,7 @@ from utils.face_detection import detect_faces_in_video
 from utils.nudity_detection import detect_nudity_in_video
 from utils.stats import get_users_statistics
 from bot import bot, ADMIN_ID, STATS_GROUP_ID, STATS_TOPIC_ID  # Добавляем импорт необходимых констант
-from utils.speech_utils import transcribe_video_note
+from utils.speech_utils import transcribe_video_note, get_user_transcription, delete_user_transcriptions
 
 # В начало файла после импортов добавляем создание временных директорий
 # Создаем временные директории
@@ -356,27 +356,22 @@ async def media_handler(message: types.Message, state: FSMContext):
                 await show_age_confirmation(message, state)
                 return
             
-            # Если все данные есть, показываем сообщение об успешном создании профиля
-            logger.info(f"Создаем профиль с данными: {data}")
-            
-            # Вместо завершения регистрации переходим к шагу добавления фото
-            await state.set_state(UserForm.photo)
-            sent_message = await message.answer(
-                "Great! Voice message received. 🎤✅\n\n"
-                "Now let's choose a photo for your profile. 📸\n\n"
-                "Please select a photo where your face is clearly visible and close enough so your potential partner can see you well. 👀 This is very important! 💯\n\n"
-                "Remember not to upload photos without your face or photos containing inappropriate content. 🚫"
+            # Запрашиваем фотографию
+            photo_request = await message.answer(
+                "Great! Your voice message is received. Now please send a photo of yourself with a clear face view."
             )
             
-            # Сохраняем новое сообщение бота
+            # Сохраняем сообщение в БД
             with SessionLocal() as session:
                 bot_message = DBMessage(
                     user_id=message.chat.id,
-                    message_id=sent_message.message_id
+                    message_id=photo_request.message_id
                 )
                 session.add(bot_message)
                 session.commit()
-            
+                
+            # Устанавливаем состояние ожидания фото
+            await state.set_state(UserForm.photo)
             return
         else:
             # Если обработка голосового сообщения не удалась
@@ -844,6 +839,58 @@ async def show_completion(message: types.Message, state: FSMContext, file_type: 
         session.add(new_user)
         session.commit()
     
+    # Создаем и сохраняем эмбединг для пользователя
+    try:
+        # Получаем транскрипцию из базы данных по типу медиа
+        transcription_type = 'voice' if file_type == 'voice' else 'video_note'
+        transcription_text = get_user_transcription(data['user_id'], transcription_type)
+        
+        # Если транскрипция не найдена в базе, пробуем получить из состояния (для обратной совместимости)
+        if not transcription_text:
+            logger.info(f"[ДЕБАГ ЭМБЕДИНГ] Транскрипция не найдена в базе, пробуем получить из состояния")
+            # Выводим все данные состояния для отладки
+            logger.info(f"[ДЕБАГ ЭМБЕДИНГ] Полные данные состояния: {data}")
+            logger.info(f"[ДЕБАГ ЭМБЕДИНГ] voice_transcription: '{data.get('voice_transcription')}'")
+            logger.info(f"[ДЕБАГ ЭМБЕДИНГ] video_note_transcription: '{data.get('video_note_transcription')}'")
+            
+            # Приоритет: транскрипция голоса -> транскрипция видео -> имя пользователя
+            transcription_text = data.get('voice_transcription') or \
+                              data.get('video_note_transcription')
+        
+        # Если транскрипция все равно не найдена, используем имя пользователя
+        if not transcription_text:
+            transcription_text = data.get('name', '')
+            logger.info(f"[ДЕБАГ ЭМБЕДИНГ] Транскрипция не найдена, используем имя пользователя: '{transcription_text}'")
+        else:
+            logger.info(f"[ДЕБАГ ЭМБЕДИНГ] Найдена транскрипция: '{transcription_text}'")
+        
+        embedding_type = 'voice' if file_type == 'voice' else 'video' if file_type == 'video_note' else 'profile'
+        
+        # Проверяем, что текст не пустой
+        if transcription_text and len(transcription_text.strip()) > 0:
+            logger.info(f"[ДЕБАГ ЭМБЕДИНГ] Используем текст для эмбединга: '{transcription_text}', тип: {embedding_type}")
+            
+            from utils.embeddings import get_embedding_manager
+            embedding_manager = get_embedding_manager()
+            
+            logger.info(f"[ЭМБЕДИНГ] Создание эмбединга ({embedding_type}) для пользователя {data['user_id']}. Текст: {transcription_text[:50]}...")
+            
+            # Создаем эмбединг на основе доступного текста
+            result = embedding_manager.save_user_embedding(
+                user_id=data['user_id'],
+                text=transcription_text,
+                embedding_type=embedding_type
+            )
+            
+            if result:
+                logger.info(f"[ЭМБЕДИНГ] Успешно сохранен эмбединг ({embedding_type}) при регистрации пользователя {data['user_id']}")
+            else:
+                logger.warning(f"[ЭМБЕДИНГ] Не удалось сохранить эмбединг при регистрации пользователя {data['user_id']}")
+        else:
+            logger.warning(f"[ЭМБЕДИНГ] Отсутствует текст для создания эмбединга пользователя {data['user_id']}")
+    except Exception as e:
+        logger.error(f"[ЭМБЕДИНГ] Ошибка при создании эмбединга: {e}")
+    
     # Отправляем видеосообщение пользователю
     video_message = await message.answer_video_note(file_id)
     
@@ -964,6 +1011,23 @@ async def confirm_delete_profile_callback(callback: types.CallbackQuery, state: 
         with SessionLocal() as session:
             session.query(DBMessage).filter(DBMessage.user_id == user_id).delete()
             session.commit()
+            
+        # 3.5 Удаляем эмбединги пользователя
+        try:
+            from utils.embeddings import get_embedding_manager
+            embedding_manager = get_embedding_manager()
+            result = embedding_manager.delete_user_embedding(user_id)
+            logger.info(f"[ЭМБЕДИНГ] Удаление эмбединга для пользователя {user_id}: {'успешно' if result else 'не найден'}")
+        except Exception as e:
+            logger.error(f"[ЭМБЕДИНГ] Ошибка при удалении эмбединга: {e}")
+            
+        # 3.6 Удаляем транскрипции пользователя
+        try:
+            from utils.speech_utils import delete_user_transcriptions
+            result = delete_user_transcriptions(user_id)
+            logger.info(f"[ТРАНСКРИПЦИЯ] Удаление транскрипций для пользователя {user_id}: {'успешно' if result else 'ошибка'}")
+        except Exception as e:
+            logger.error(f"[ТРАНСКРИПЦИЯ] Ошибка при удалении транскрипций: {e}")
         
         # 4. Удаляем профиль пользователя
         with SessionLocal() as session:

@@ -1,26 +1,41 @@
 # Основные библиотеки
-aiogram>=3.0.0
-python-dotenv>=0.19.0
-SQLAlchemy>=1.4.0
-aiosqlite>=0.17.0
+aiogram==3.19.0
+python-dotenv==1.0.1
+SQLAlchemy==2.0.39
+aiosqlite==0.21.0
 
 # Обработка медиа
-opencv-python-headless>=4.8.0
-Pillow>=9.0.0
-moviepy>=1.0.3
-imageio-ffmpeg>=0.6.0
-pydub>=0.25.1
+opencv-python-headless==4.11.0.86
+Pillow==10.4.0
+moviepy==0.1.10
+imageio-ffmpeg==0.6.0
+imageio==2.37.0
+decorator==4.4.2
+pydub==0.25.1
+ffmpeg-python==0.2.0
+av==14.2.0
 
 # Детекция лиц и контента
-deepface>=0.0.79
-ifnude>=0.0.3
-tensorflow-cpu>=2.12.0
+deepface==0.0.93
+ifnude==0.0.3
+tensorflow==2.9.0
+scikit-image==0.25.2
+retina-face==0.0.17
+
+# Транскрибация голоса и видео
+faster-whisper==1.1.1
+ctranslate2==4.5.0
+onnxruntime==1.21.0
+
+# Тестирование и разработка
+gTTS==2.5.4
 
 # Дополнительные зависимости
-python-magic==0.4.27
-aiohttp==3.9.3
-decorator==4.4.2
-imageio==2.31.1
-tqdm==4.66.2
-requests==2.31.0
-ffmpeg-python==0.2.0 
+aiohttp==3.11.14
+tqdm==4.67.1
+requests==2.32.3
+numpy==1.24.3
+torch==2.6.0
+torchvision==0.21.0
+facenet-pytorch==2.5.3
+mtcnn==1.0.0 

@@ -1,6 +1,6 @@
-from sqlalchemy import create_engine, Column, Integer, String, ForeignKey, BigInteger, DateTime, UniqueConstraint, Boolean
+from sqlalchemy import create_engine, Column, Integer, String, ForeignKey, BigInteger, DateTime, UniqueConstraint, Boolean, LargeBinary
 from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import sessionmaker, relationship
 import datetime
 from .database_config import DATABASE_URL
 
@@ -93,3 +93,36 @@ class UserRating(Base):
     __table_args__ = (
         UniqueConstraint('user_id', 'rated_by_id', name='uix_user_rated_by'),
     )
+
+class UserEmbedding(Base):
+    __tablename__ = 'user_embeddings'
+    
+    id = Column(Integer, primary_key=True)
+    user_id = Column(BigInteger, ForeignKey('users.user_id', ondelete='CASCADE'), nullable=False, unique=True)  # Связь с ID пользователя
+    embedding_data = Column(LargeBinary, nullable=False)  # Бинарные данные эмбединга
+    source_text = Column(String, nullable=True)  # Исходный текст, из которого создан эмбединг
+    embedding_type = Column(String(50), nullable=False, default='voice')  # Тип эмбединга: voice, video
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)  # Время создания эмбединга
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)  # Время обновления эмбединга
+    
+    # Устанавливаем отношение с моделью User
+    user = relationship("User", backref="embedding")
+    
+    def __repr__(self):
+        return f"<UserEmbedding(user_id={self.user_id}, type={self.embedding_type}, updated_at={self.updated_at})>"
+
+class UserTranscription(Base):
+    __tablename__ = 'user_transcriptions'
+    
+    id = Column(Integer, primary_key=True)
+    user_id = Column(BigInteger, nullable=False, index=True)  # ID пользователя
+    transcription_text = Column(String, nullable=False)  # Текст транскрипции
+    media_type = Column(String(20), nullable=False)  # Тип медиа: voice, video_note
+    media_file_id = Column(String(200), nullable=True)  # ID медиафайла в Telegram
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)  # Время создания транскрипции
+    
+    def __repr__(self):
+        return f"<UserTranscription(user_id={self.user_id}, type={self.media_type}, created_at={self.created_at})>"
+
+# Создаем все таблицы в базе данных, если они еще не существуют
+Base.metadata.create_all(engine)
