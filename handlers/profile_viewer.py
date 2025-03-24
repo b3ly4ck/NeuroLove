@@ -1514,8 +1514,9 @@ async def find_instant_match(user_id: int, search_type: str = "random") -> int:
 
 async def match_by_interests(user_id: int) -> int:
     """
-    Ищет матч для пользователя на основе схожести интересов с помощью эмбедингов.
-    Учитывает приоритет по времени (кто дольше в поиске, тот получает наилучший матч).
+    Ищет матч для пользователя на основе схожести интересов и рейтинга.
+    Приоритет отдается пользователям с близким рейтингом (±1) и схожими интересами.
+    Если таких нет, ищем среди всех пользователей с схожими интересами.
     
     Args:
         user_id (int): ID пользователя, для которого ищем матч
@@ -1545,6 +1546,10 @@ async def match_by_interests(user_id: int) -> int:
             
             # Определяем противоположный пол
             target_gender = "Female" if current_user.gender == "Male" else "Male"
+            
+            # Получаем рейтинг текущего пользователя
+            current_user_rating = await get_user_rating(user_id)
+            logger.info(f"Рейтинг пользователя {user_id}: {current_user_rating}")
             
             # Время 90 секунд назад (для фильтрации недавних матчей)
             ninety_secs_ago = datetime.datetime.utcnow() - datetime.timedelta(seconds=90)
@@ -1618,19 +1623,41 @@ async def match_by_interests(user_id: int) -> int:
         # Создаем словарь похожих пользователей для быстрого доступа: {user_id: score}
         similar_user_dict = {uid: score for uid, score in similar_users}
         
+        # Создаем два списка потенциальных матчей: с близким рейтингом и с любым рейтингом
+        close_rating_matches = []
+        all_rating_matches = []
+        
         # Фильтруем активных пользователей, оставляя только тех, кто есть в списке похожих
-        potential_matches = []
         for active_user, user_obj in active_users:
             if active_user.user_id in similar_user_dict:
-                potential_matches.append((active_user.user_id, similar_user_dict[active_user.user_id], active_user.activated_at))
+                # Получаем рейтинг пользователя
+                user_rating = await get_user_rating(active_user.user_id)
+                # Получаем коэффициент сходства
+                similarity_score = similar_user_dict[active_user.user_id]
+                
+                logger.info(f"Пользователь {active_user.user_id} имеет рейтинг {user_rating}, сходство интересов: {similarity_score:.2f}")
+                
+                # Создаем запись для потенциального матча
+                match_entry = (active_user.user_id, similarity_score, active_user.activated_at)
+                
+                # Проверяем, близок ли рейтинг к рейтингу текущего пользователя (±1)
+                if abs(current_user_rating - user_rating) <= 1.0:
+                    close_rating_matches.append(match_entry)
+                    logger.info(f"Пользователь {active_user.user_id} подходит по рейтингу и интересам")
+                
+                # В любом случае добавляем в список всех потенциальных матчей
+                all_rating_matches.append(match_entry)
+        
+        # Выбираем список для поиска матча: сначала проверяем пользователей с близким рейтингом
+        potential_matches = close_rating_matches if close_rating_matches else all_rating_matches
         
         # Если нет потенциальных матчей, прекращаем поиск
         if not potential_matches:
-            logger.info(f"Нет активных пользователей среди похожих по интересам для {user_id}")
+            logger.info(f"Нет потенциальных матчей для пользователя {user_id}")
             return None
             
         # Сортируем по времени активации (кто дольше в поиске, тот в приоритете)
-        # Уже отсортировано при выборке из БД
+        potential_matches.sort(key=lambda x: x[2])
         
         # Берем первый матч - это пользователь, который дольше всех ждет
         best_match_id = potential_matches[0][0]
