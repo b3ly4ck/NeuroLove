@@ -1273,8 +1273,8 @@ async def find_match_by_interests_handler(message: types.Message, state: FSMCont
         session.add(bot_message)
         session.commit()
     
-    # Ищем мгновенный матч с типом "interests"
-    matched_id = await find_instant_match(message.from_user.id, "interests")
+    # Ищем матч используя новую функцию match_by_interests
+    matched_id = await match_by_interests(message.from_user.id)
     
     if not matched_id:
         # Создаем inline клавиатуру для отмены поиска
@@ -1311,6 +1311,28 @@ async def find_match_by_interests_handler(message: types.Message, state: FSMCont
                 session.commit()
         except Exception as e:
             logger.error(f"Ошибка при удалении сообщения о поиске: {e}")
+    else:
+        # Если матч найден, создаем его
+        match_created = await create_instant_match(message.from_user.id, matched_id)
+        
+        if not match_created:
+            # Если не удалось создать матч, отправляем сообщение об ошибке
+            error_message = await message.answer(
+                "Error creating match. Please try again.",
+                reply_markup=main_menu_keyboard
+            )
+            
+            # Сохраняем сообщение об ошибке
+            with SessionLocal() as session:
+                bot_message = DBMessage(
+                    user_id=message.chat.id,
+                    message_id=error_message.message_id
+                )
+                session.add(bot_message)
+                session.commit()
+                
+            # Деактивируем режим поиска
+            await deactivate_search_mode(message.from_user.id)
 
 # Заменяем обработчик текстового сообщения на обработчик callback_query
 @router.callback_query(F.data == "cancel_search")
@@ -1489,6 +1511,139 @@ async def find_instant_match(user_id: int, search_type: str = "random") -> int:
             logger.error(f"Ошибка при поиске мгновенного матча для пользователя {user_id}: {e}")
             traceback.print_exc()
             return None
+
+async def match_by_interests(user_id: int) -> int:
+    """
+    Ищет матч для пользователя на основе схожести интересов с помощью эмбедингов.
+    Учитывает приоритет по времени (кто дольше в поиске, тот получает наилучший матч).
+    
+    Args:
+        user_id (int): ID пользователя, для которого ищем матч
+        
+    Returns:
+        int: ID найденного матча или None, если матч не найден
+    """
+    logger.info(f"Поиск матча по интересам для пользователя {user_id}")
+    
+    try:
+        # Проверяем, есть ли у пользователя активный матч
+        with SessionLocal() as session:
+            active_match = session.query(ActiveMatch).filter(
+                ((ActiveMatch.user1_id == user_id) | (ActiveMatch.user2_id == user_id)),
+                ActiveMatch.ended_at.is_(None)
+            ).first()
+            
+            if active_match:
+                logger.info(f"Пользователь {user_id} уже имеет активный матч")
+                return None
+            
+            # Получаем данные текущего пользователя
+            current_user = session.query(User).filter(User.user_id == user_id).first()
+            if not current_user:
+                logger.error(f"Пользователь {user_id} не найден при поиске матча по интересам")
+                return None
+            
+            # Определяем противоположный пол
+            target_gender = "Female" if current_user.gender == "Male" else "Male"
+            
+            # Время 90 секунд назад (для фильтрации недавних матчей)
+            ninety_secs_ago = datetime.datetime.utcnow() - datetime.timedelta(seconds=90)
+            
+            # Получаем ID пользователей с недавними матчами
+            recent_matches_ids = []
+            
+            # Получаем записи где пользователь был user1_id
+            recent_matches_as_user1 = session.query(MatchHistory).filter(
+                MatchHistory.user1_id == user_id,
+                MatchHistory.ended_at > ninety_secs_ago
+            ).all()
+            
+            # Получаем записи где пользователь был user2_id
+            recent_matches_as_user2 = session.query(MatchHistory).filter(
+                MatchHistory.user2_id == user_id,
+                MatchHistory.ended_at > ninety_secs_ago
+            ).all()
+            
+            # Собираем ID других пользователей из полученных записей
+            for match in recent_matches_as_user1:
+                recent_matches_ids.append(match.user2_id)
+                
+            for match in recent_matches_as_user2:
+                recent_matches_ids.append(match.user1_id)
+        
+        # Получаем активных пользователей противоположного пола, ищущих по интересам
+        # Сортируем по времени активации (сначала те, кто дольше в поиске)
+        with SessionLocal() as session:
+            query = session.query(ActiveUser, User).join(
+                User, ActiveUser.user_id == User.user_id
+            ).filter(
+                ActiveUser.user_id != user_id,  # Исключаем самого пользователя
+                ActiveUser.is_searching == True,  # Только в активном поиске
+                ActiveUser.search_type == "interests",  # Только с типом поиска "интересы"
+                User.gender == target_gender  # Только противоположный пол
+            ).order_by(ActiveUser.activated_at.asc())  # Сортировка по времени активации
+            
+            # Исключаем недавние матчи
+            if recent_matches_ids:
+                query = query.filter(~ActiveUser.user_id.in_(recent_matches_ids))
+                
+            # Получаем результаты запроса
+            active_users = query.all()
+            
+            if not active_users:
+                logger.info(f"Нет активных пользователей для матча по интересам с {user_id}")
+                return None
+                
+            # Получаем список ID активных пользователей
+            active_user_ids = [u[0].user_id for u in active_users]
+            logger.info(f"Найдено {len(active_user_ids)} активных пользователей для поиска по интересам")
+            
+            # Если нет активных пользователей, прекращаем поиск
+            if not active_user_ids:
+                return None
+        
+        # Получаем эмбединг-менеджер
+        from utils.embeddings import get_embedding_manager
+        embedding_manager = get_embedding_manager()
+        
+        # Ищем похожих пользователей по эмбедингам
+        similar_users = embedding_manager.find_similar_users(user_id, top_k=20, min_similarity=0.4)
+        logger.info(f"Найдено {len(similar_users)} похожих пользователей по эмбедингам")
+        
+        # Если нет похожих пользователей, прекращаем поиск
+        if not similar_users:
+            logger.info(f"Нет похожих пользователей по интересам для {user_id}")
+            return None
+        
+        # Создаем словарь похожих пользователей для быстрого доступа: {user_id: score}
+        similar_user_dict = {uid: score for uid, score in similar_users}
+        
+        # Фильтруем активных пользователей, оставляя только тех, кто есть в списке похожих
+        potential_matches = []
+        for active_user, user_obj in active_users:
+            if active_user.user_id in similar_user_dict:
+                potential_matches.append((active_user.user_id, similar_user_dict[active_user.user_id], active_user.activated_at))
+        
+        # Если нет потенциальных матчей, прекращаем поиск
+        if not potential_matches:
+            logger.info(f"Нет активных пользователей среди похожих по интересам для {user_id}")
+            return None
+            
+        # Сортируем по времени активации (кто дольше в поиске, тот в приоритете)
+        # Уже отсортировано при выборке из БД
+        
+        # Берем первый матч - это пользователь, который дольше всех ждет
+        best_match_id = potential_matches[0][0]
+        match_score = potential_matches[0][1]
+        logger.info(f"Найден матч по интересам: {user_id} - {best_match_id} (сходство: {match_score:.4f})")
+        
+        return best_match_id
+        
+    except Exception as e:
+        logger.error(f"Ошибка при поиске матча по интересам: {e}")
+        import traceback
+        traceback.print_exc()
+        return None
 
 async def create_instant_match(user_id: int, matched_id: int) -> bool:
     """Создает мгновенный матч между двумя пользователями"""
@@ -1789,19 +1944,35 @@ async def check_for_new_matches():
             random_users = [user for user in active_users if user.search_type == "random"]
             interests_users = [user for user in active_users if user.search_type == "interests"]
             
-            # Обрабатываем каждую группу отдельно
-            for search_type, users in [("random", random_users), ("interests", interests_users)]:
-                if len(users) < 2:  # Нужно минимум 2 пользователя для матча
-                    continue
-                    
-                # Обрабатываем каждого пользователя в группе
-                for active_user in users:
+            # Обрабатываем сначала случайный поиск
+            if len(random_users) >= 2:  # Нужно минимум 2 пользователя для матча
+                for active_user in random_users:
                     # Проверяем, все ещё в режиме поиска
                     if not active_user.is_searching:
                         continue
                     
-                    # Ищем матч для пользователя с учетом типа поиска
-                    matched_id = await find_instant_match(active_user.user_id, search_type)
+                    # Ищем матч для пользователя с типом "random"
+                    matched_id = await find_instant_match(active_user.user_id, "random")
+                    
+                    if matched_id:
+                        # Если матч найден, создаем мгновенный матч
+                        await create_instant_match(active_user.user_id, matched_id)
+                        
+                        # Делаем небольшую паузу, чтобы не перегружать систему
+                        await asyncio.sleep(1)
+            
+            # Затем обрабатываем поиск по интересам
+            if len(interests_users) >= 2:  # Нужно минимум 2 пользователя для матча
+                # Сортируем пользователей по времени активации (кто дольше в поиске, тот в приоритете)
+                interests_users.sort(key=lambda x: x.activated_at)
+                
+                for active_user in interests_users:
+                    # Проверяем, все ещё в режиме поиска
+                    if not active_user.is_searching:
+                        continue
+                    
+                    # Используем специальную функцию для поиска по интересам
+                    matched_id = await match_by_interests(active_user.user_id)
                     
                     if matched_id:
                         # Если матч найден, создаем мгновенный матч
