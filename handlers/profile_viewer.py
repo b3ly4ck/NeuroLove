@@ -2072,7 +2072,7 @@ async def process_user_match(user_id, search_type):
             if matched_id:
                 logger.info(f"Найден матч: {user_id} - {matched_id}")
                 try:
-                    await create_active_match(user_id, matched_id)
+                    await create_instant_match(user_id, matched_id)
                     logger.info(f"Создан активный матч: {user_id} - {matched_id}")
                 except Exception as e:
                     logger.error(f"Ошибка при создании активного матча {user_id} - {matched_id}: {e}")

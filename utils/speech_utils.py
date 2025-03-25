@@ -57,7 +57,7 @@ async def transcribe_voice_message(message: types.Message, state: FSMContext = N
             await message.bot.download_file(file_path, temp_voice_path)
             
             # Транскрибируем голосовое сообщение
-            transcription = transcribe_audio(temp_voice_path)
+            transcription = await transcribe_audio(temp_voice_path)
             
             logger.info(f"Транскрибация завершена: {transcription}")
             
@@ -134,7 +134,7 @@ async def transcribe_video_note(message: types.Message, state: FSMContext = None
                 return None
             
             # Транскрибируем аудио
-            transcription = transcribe_audio(temp_audio_path)
+            transcription = await transcribe_audio(temp_audio_path)
             
             logger.info(f"Транскрибация завершена: {transcription}")
             
