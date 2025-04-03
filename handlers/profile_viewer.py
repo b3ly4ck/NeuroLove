@@ -1148,99 +1148,99 @@ async def view_own_profile_callback(callback: types.CallbackQuery, state: FSMCon
     # Отвечаем на callback
     await callback.answer()
 
-@router.message(UserForm.edit_profile, F.text == "Make a Random Match")
-async def find_match_handler(message: types.Message, state: FSMContext):
-    """Обработчик кнопки поиска мгновенного матча"""
-    # Сохраняем сообщение пользователя "Make a Random Match" в базу данных
-    with SessionLocal() as session:
-        user_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=message.message_id
-        )
-        session.add(user_message)
-        session.commit()
+# @router.message(UserForm.edit_profile, F.text == "Make a Random Match")
+# async def find_match_handler(message: types.Message, state: FSMContext):
+#     """Обработчик кнопки поиска мгновенного матча"""
+#     # Сохраняем сообщение пользователя "Make a Random Match" в базу данных
+#     with SessionLocal() as session:
+#         user_message = DBMessage(
+#             user_id=message.chat.id,
+#             message_id=message.message_id
+#         )
+#         session.add(user_message)
+#         session.commit()
 
-    # Очищаем старые сообщения
-    await clean_messages(message.bot, message.chat.id, message.message_id)
+#     # Очищаем старые сообщения
+#     await clean_messages(message.bot, message.chat.id, message.message_id)
     
-    # Активируем режим поиска для пользователя с типом "random"
-    activated = await activate_search_mode(message.from_user.id, "random")
-    if not activated:
-        sent_message = await message.answer(
-            "Error activating search mode. Please try again.",
-            reply_markup=main_menu_keyboard
-        )
+#     # Активируем режим поиска для пользователя с типом "random"
+#     activated = await activate_search_mode(message.from_user.id, "random")
+#     if not activated:
+#         sent_message = await message.answer(
+#             "Error activating search mode. Please try again.",
+#             reply_markup=main_menu_keyboard
+#         )
         
-        # Сохраняем сообщение об ошибке
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=sent_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
-        return
+#         # Сохраняем сообщение об ошибке
+#         with SessionLocal() as session:
+#             bot_message = DBMessage(
+#                 user_id=message.chat.id,
+#                 message_id=sent_message.message_id
+#             )
+#             session.add(bot_message)
+#             session.commit()
+#         return
     
-    # Отправляем сообщение о начале поиска
-    search_message = await message.answer(
-        "🖤 Random Search Mode Activated! 💜\n\n"
-        "✨ Your perfect match could be just seconds away! ✨\n\n",
-        reply_markup=search_mode_keyboard
-    )
+#     # Отправляем сообщение о начале поиска
+#     search_message = await message.answer(
+#         "🖤 Random Search Mode Activated! 💜\n\n"
+#         "✨ Your perfect match could be just seconds away! ✨\n\n",
+#         reply_markup=search_mode_keyboard
+#     )
     
-    # Сохраняем сообщение о поиске
-    with SessionLocal() as session:
-        bot_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=search_message.message_id
-        )
-        session.add(bot_message)
-        session.commit()
+#     # Сохраняем сообщение о поиске
+#     with SessionLocal() as session:
+#         bot_message = DBMessage(
+#             user_id=message.chat.id,
+#             message_id=search_message.message_id
+#         )
+#         session.add(bot_message)
+#         session.commit()
     
-    # Ищем мгновенный матч с типом "random"
-    matched_id = await find_instant_match(message.from_user.id, "random")
+#     # Ищем мгновенный матч с типом "random"
+#     matched_id = await find_instant_match(message.from_user.id, "random")
     
-    if not matched_id:
-        # Создаем inline клавиатуру для отмены поиска
-        cancel_search_keyboard = InlineKeyboardMarkup(
-            inline_keyboard=[
-                [InlineKeyboardButton(text="Cancel Search", callback_data="cancel_search")]
-            ]
-        )
+#     if not matched_id:
+#         # Создаем inline клавиатуру для отмены поиска
+#         cancel_search_keyboard = InlineKeyboardMarkup(
+#             inline_keyboard=[
+#                 [InlineKeyboardButton(text="Cancel Search", callback_data="cancel_search")]
+#             ]
+#         )
         
-        # Если матч не найден, отправляем сообщение об ожидании
-        waiting_message = await message.answer(
-        "🖤 Random Search Mode Activated! 💜\n\n"
-        "✨ Your perfect match could be just seconds away! ✨\n\n"
-        "💜 While you wait, remember:\n"
-        "• 78% of our users find their match within minutes\n"
-        "• The most successful connections start with authentic conversation\n"
-        "• Your ideal partner might be looking for you at this very moment!\n\n"
-        "🧠 Stay ready for an instant connection with someone special! 🖤",
-            reply_markup=cancel_search_keyboard
-        )
+#         # Если матч не найден, отправляем сообщение об ожидании
+#         waiting_message = await message.answer(
+#         "🖤 Random Search Mode Activated! 💜\n\n"
+#         "✨ Your perfect match could be just seconds away! ✨\n\n"
+#         "💜 While you wait, remember:\n"
+#         "• 78% of our users find their match within minutes\n"
+#         "• The most successful connections start with authentic conversation\n"
+#         "• Your ideal partner might be looking for you at this very moment!\n\n"
+#         "🧠 Stay ready for an instant connection with someone special! 🖤",
+#             reply_markup=cancel_search_keyboard
+#         )
         
-        # Сохраняем сообщение об ожидании
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=waiting_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
+#         # Сохраняем сообщение об ожидании
+#         with SessionLocal() as session:
+#             bot_message = DBMessage(
+#                 user_id=message.chat.id,
+#                 message_id=waiting_message.message_id
+#             )
+#             session.add(bot_message)
+#             session.commit()
         
-        # Удаляем сообщение о поиске
-        try:
-            await message.bot.delete_message(message.chat.id, search_message.message_id)
-            # Удаляем запись из БД
-            with SessionLocal() as session:
-                session.query(DBMessage).filter(
-                    DBMessage.user_id == message.chat.id,
-                    DBMessage.message_id == search_message.message_id
-                ).delete()
-                session.commit()
-        except Exception as e:
-            logger.error(f"Ошибка при удалении сообщения о поиске: {e}")
+#         # Удаляем сообщение о поиске
+#         try:
+#             await message.bot.delete_message(message.chat.id, search_message.message_id)
+#             # Удаляем запись из БД
+#             with SessionLocal() as session:
+#                 session.query(DBMessage).filter(
+#                     DBMessage.user_id == message.chat.id,
+#                     DBMessage.message_id == search_message.message_id
+#                 ).delete()
+#                 session.commit()
+#         except Exception as e:
+#             logger.error(f"Ошибка при удалении сообщения о поиске: {e}")
 
 @router.message(UserForm.edit_profile, F.text == "Match by Interests")
 async def find_match_by_interests_handler(message: types.Message, state: FSMContext):
@@ -1839,7 +1839,7 @@ async def create_instant_match(user_id: int, matched_id: int) -> bool:
                 matched_message = await bot.send_message(
                     matched_id,
                     f"💫 {search_type_text} Match Revealed! 🔮\n\n"
-                    f"✨ You've connected with {matched_link}! ✨\n\n"
+                    f"✨ You've connected with {user_link}! ✨\n\n"
                     f"🖤 Is this a coincidence or destiny? 💜\n"
                     f"The universe works in mysterious ways...\n\n"
                     f"Go start a conversation that could change everything!",

@@ -5,7 +5,7 @@ import os
 import sys
 
 # Конфигурация бота
-TOKEN = "7773870745:AAH4ONPEtYAAaegOZFbBZEYEZci977S8aIY"
+TOKEN = "7925595181:AAETEdqrp1tHkfMmLRo6VVgtol6Ho4vGP2U"
 ADMIN_ID = 893874287  # Замените на ваш ID
 STATS_GROUP_ID = -1002471260290  # Замените на ID вашей группы
 STATS_TOPIC_ID = 270  # Замените на ID вашего топика
