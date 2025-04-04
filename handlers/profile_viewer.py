@@ -828,7 +828,7 @@ async def view_own_profile(message: types.Message, state: FSMContext):
         
         # Отправляем информацию о профиле
         profile_info_message = await message.answer(
-            f"👤 Your Profile:\nName: {user.name}\nGender: {user.gender}",
+            f"💘 Your Profile: 💘\nName: {user.name}\nGender: {user.gender}",
             reply_markup=profile_actions_keyboard
         )
         
@@ -1265,7 +1265,7 @@ async def find_match_by_interests_handler(message: types.Message, state: FSMCont
     
     # Отправляем сообщение о начале поиска
     search_message = await message.answer(
-        "💜 Interest-Based Search Mode Activated! 🧠\n\n"
+        "💘 Interest-Based Search Mode Activated! 💘\n\n"
         "✨ Our AI is analyzing your voice patterns to find your intellectual soulmate! ✨\n\n"
         "The neural network is comparing your unique interests with other users right now...",
         reply_markup=search_mode_keyboard
@@ -1293,14 +1293,14 @@ async def find_match_by_interests_handler(message: types.Message, state: FSMCont
         
         # Если матч не найден, отправляем сообщение об ожидании
         waiting_message = await message.answer(
-            "💜 Interest-Based Search Mode Activated! 🧠\n\n"
+            "💘 Interest-Based Search Mode Activated! 💘\n\n"
         "✨ Our AI is analyzing your voice patterns to find your intellectual soulmate! ✨\n\n"
         "The neural network is comparing your unique interests with other users right now...\n\n"
-        "🖤 Did you know?\n"
+        "💘 Did you know?\n"
         "• Voice-based matching has a 3x higher compatibility rate\n"
         "• Users who express their interests clearly find deeper connections\n"
         "• 92% of our successful couples share similar neural patterns\n\n"
-        "💜 Get ready to meet someone who truly understands you! 🖤",
+        "💘 Get ready to meet someone who truly understands you! 💘",
             reply_markup=cancel_search_keyboard
         )
         
@@ -1799,10 +1799,8 @@ async def create_instant_match(user_id: int, matched_id: int) -> bool:
                 # Отправляем сообщение о матче первому пользователю
                 user_message = await bot.send_message(
                     user_id,
-                    f"💫 {search_type_text} Match Revealed! 🔮\n\n"
+                    f"💘 {search_type_text} Match Revealed! 💘\n\n"
                     f"✨ You've connected with {matched_link}! ✨\n\n"
-                    f"🖤 Is this a coincidence or destiny? 💜\n"
-                    f"The universe works in mysterious ways...\n\n"
                     f"Go start a conversation that could change everything!",
                     parse_mode="Markdown",
                     reply_markup=user_chat_keyboard
@@ -1818,10 +1816,8 @@ async def create_instant_match(user_id: int, matched_id: int) -> bool:
                 # Отправляем сообщение о матче второму пользователю
                 matched_message = await bot.send_message(
                     matched_id,
-                    f"💫 {search_type_text} Match Revealed! 🔮\n\n"
-                    f"✨ You've connected with {user_link}! ✨\n\n"
-                    f"🖤 Is this a coincidence or destiny? 💜\n"
-                    f"The universe works in mysterious ways...\n\n"
+                    f"💘 {search_type_text} Match Revealed! 💘\n\n"
+                    f"✨ You've connected with {matched_link}! ✨\n\n"
                     f"Go start a conversation that could change everything!",
                     parse_mode="Markdown",
                     reply_markup=matched_chat_keyboard
@@ -1919,11 +1915,11 @@ async def end_communication_callback(callback: types.CallbackQuery, state: FSMCo
                     f"✅ You have successfully ended communication with {matched_user.name}. Now you can search for a new person. 🔍\n\n"
                     f"Please rate your conversation with this person. ⭐\n"
                     f"We ask you to rate the quality and appropriateness of the interaction:\n\n"
-                    f"⭐ 1 - The person was toxic or rude\n"
-                    f"⭐ 2 - The conversation was unpleasant\n"
-                    f"⭐ 3 - Neutral communication\n"
-                    f"⭐ 4 - Good, pleasant conversation\n"
-                    f"⭐ 5 - Excellent, respectful and interesting communication",
+                    f"⭐ 1 - It was awful! They violated the rules of the platform. They should be banned.\n"
+                    f"⭐ 2 - They are toxic as hell. Generally speaking, they are a bad person\n"
+                    f"⭐ 3 - Meh... I mean... they are not bad, but... I was looking for something better, maybe???\n"
+                    f"⭐ 4 - They were alright but... they are just not the one. There was no spark...\n"
+                    f"⭐ 5 - They are great! We are just too different. I hope they'll find someone amazing!",
                     reply_markup=create_rating_keyboard(callback.from_user.id, matched_id)
                 )
                 
@@ -1939,11 +1935,11 @@ async def end_communication_callback(callback: types.CallbackQuery, state: FSMCo
                     f"😔 Unfortunately, {current_user.name} has decided to end communication with you and is now looking for someone new. 💔\n\n"
                     f"Please rate your conversation with this person. ⭐\n"
                     f"We ask you to rate the quality and appropriateness of the interaction:\n\n"
-                    f"⭐ 1 - The person was toxic or rude\n"
-                    f"⭐ 2 - The conversation was unpleasant\n"
-                    f"⭐ 3 - Neutral communication\n"
-                    f"⭐ 4 - Good, pleasant conversation\n"
-                    f"⭐ 5 - Excellent, respectful and interesting communication",
+                    f"⭐ 1 - It was awful! They violated the rules of the platform. They should be banned.\n"
+                    f"⭐ 2 - They are toxic as hell. Generally speaking, they are a bad person\n"
+                    f"⭐ 3 - Meh... I mean... they are not bad, but... I was looking for something better, maybe???\n"
+                    f"⭐ 4 - They were alright but... they are just not the one. There was no spark...\n"
+                    f"⭐ 5 - They are great! We are just too different. I hope they'll find someone amazing!",
                     reply_markup=create_rating_keyboard(matched_id, callback.from_user.id)
                 )
                 
