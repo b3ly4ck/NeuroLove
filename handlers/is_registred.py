@@ -8,7 +8,10 @@ import logging
 
 logger = logging.getLogger(__name__)
 router = Router()
-
+def escape_md(text: str) -> str: # экранизация символов
+    escape_chars = '*[]()~`>#+-=|{}.!'
+    return ''.join(f'\\{char}' if char in escape_chars else char for char in text)
+heart_id = "\U0001FA77"
 async def check_user_exists(user_id: int) -> bool:
     """Проверяет, зарегистрирован ли пользователь в базе данных"""
     with SessionLocal() as session:
@@ -138,15 +141,10 @@ async def check_registration(message: types.Message, state: FSMContext):
     # Если пользователь существует, показываем приветствие
     if is_registered:
         sent_message = await message.answer(
-            "🧠 Welcome back to NeuroLove! 💜\n\n"
-            "Choose your matching type:\n"
-            "- Random Match 🖤\n"
-            "- Match by Interests 💜\n\n"
-            "Both options will instantly connect you with active users! ⚡\n\n"
-        "💜 For Interest-Based Matching: The quality of your match depends on how well you expressed yourself during registration. The more you shared about your interests and personality, the better your neural match will be!\n\n"
-        "🖤 Our AI analyzes voice patterns that predict relationship success 3x better than visual attraction alone.\n\n"
-        "💜 Be respectful and engaging in your conversations - users who receive positive ratings get priority in future matches!\n\n",
-            reply_markup=main_menu_keyboard  # Используем клавиатуру с обычными кнопками
+             text = escape_md('''💘So what are you going to do?💘
+
+Choose the next action...😴'''),
+            reply_markup=main_menu_keyboard, parse_mode='MarkdownV2'  # Используем клавиатуру с обычными кнопками
         )
         # Сохраняем ответ бота
         with SessionLocal() as session:

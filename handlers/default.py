@@ -45,6 +45,10 @@ router = Router()
 # Глобальный семафор для контроля количества одновременных регистраций
 REGISTRATION_SEMAPHORE = Semaphore(4)  # Ограничение в 4 потока (по числу ядер процессора)
 
+def escape_md(text: str) -> str: # экранизация символов
+    escape_chars = '*[]()~`>#+-=|{}.!'
+    return ''.join(f'\\{char}' if char in escape_chars else char for char in text)
+heart_id = "\U0001FA77"
 # Клавиатура для подтверждения совершеннолетия
 is_adult_keyboard = types.InlineKeyboardMarkup(
     inline_keyboard=[
@@ -123,16 +127,12 @@ async def start_command_handler(message: types.Message, state: FSMContext):
     
     # Отправляем приветственное сообщение
     sent_message = await message.answer(
-        "👋 Welcome to NeuroLove - The AI Dating Revolution!\n\n"
-        "🧠 Tired of shallow connections based on looks alone? Our breakthrough AI analyzes your voice to find your intellectual soulmate!\n\n"
-        "💜 The science is clear: voice compatibility predicts relationship success 3x better than visual attraction.\n\n"
-        "🖤 In just seconds, our neural network will:\n"
-        "• Decode your personality traits\n"
-        "• Identify your deepest interests\n"
-        "• Match you with compatible minds\n\n"
-        "💋 \"I found someone who truly understands me on day one!\" - 92% of our users\n\n"
-        "✨ Ready to experience the future of dating? First, please confirm you are over 18 years old.",
-        reply_markup=is_adult_keyboard
+        text = escape_md(f'''💘Thank you for trusting us. We will deliver.💘
+         
+_Before we start, we must know..._
+            
+Are you 18+?🤔'''),
+    reply_markup=is_adult_keyboard,  parse_mode='MarkdownV2'
     )
     
     # Сохраняем сообщение бота
@@ -177,10 +177,12 @@ async def process_adult_yes(callback: types.CallbackQuery, state: FSMContext):
     
     # Редактируем сообщение
     await callback.message.edit_text(
-        "💜 Perfect! One more step closer to finding your soulmate!\n\n"
-        "🖤 Please select your gender below - our AI will match you with compatible partners of the opposite gender.\n\n"
-        "💋 Your selection helps our neural network find your ideal intellectual match!",
-        reply_markup=gender_keyboard
+       text =  escape_md('''💘Alright. Now, another question💘
+                         
+1️⃣ What is your gender?🙄
+
+Remember: no lies'''),
+        reply_markup=gender_keyboard, parse_mode='MarkdownV2'
     )
     
     # Устанавливаем состояние для ожидания выбора пола
@@ -219,10 +221,10 @@ async def process_gender_selection(callback: types.CallbackQuery, state: FSMCont
     
     # Редактируем сообщение
     await callback.message.edit_text(
-        f"💜 Perfect! You selected: {gender}\n\n"
-        f"🖤 Now, please enter your name - it's how your future soulmate will know you!\n\n"
-        f"💋 Your name is the first step to creating your digital persona in our neural network.\n\n"
-        f"✨ Remember, authenticity attracts authentic connections - our AI recognizes genuine personalities!"
+       text =  escape_md('''💘OK. Let's get acquainted.💘
+
+2️⃣ Please, send us your real name.😱'''),
+     parse_mode='MarkdownV2'
     )
     
     # Устанавливаем состояние для ожидания имени
@@ -258,17 +260,11 @@ async def name_handler(message: types.Message, state: FSMContext):
     await state.update_data(name=name)
     
     sent_message = await message.answer(
-        f"Well, {name}! Now it's time to introduce yourself to your future partner. 🧠✨\n\n"
-        f"You have two options:\n"
-        f"- Voice message + photo from your gallery 💜\n"
-        f"- Telegram video message 🖤\n\n"
-        f"Unlike traditional dating apps, we don't match based on pictures - our AI analyzes your voice to find deep compatibility! 💋\n\n"
-        f"When recording yourself, tell us about one or more of these topics:\n"
-        f"- What do you enjoy doing in your free time? 🧠\n"
-        f"- What are your favorite hobbies or activities? 💜\n"
-        f"- What are you passionate about in life? 🖤\n\n"
-        f"If you choose to record a video message, remember that your face should be visible throughout the entire video ✨ - this helps our AI better understand your personality and find your intellectual match! 💋\n"
-        f"Please avoid inappropriate content. 🖤"
+        text = escape_md( '''
+        💘Almost there. One last request.💘
+
+3️⃣ We need you to send a telegram video message with your face to us. Tell us about yourself - AI will analyze your monologue and find you a perfect match. 🤯
+'''), parse_mode='MarkdownV2'
     )
     with SessionLocal() as session:
         bot_message = DBMessage(
@@ -705,7 +701,7 @@ async def process_photo_and_create_video(message: types.Message, state: FSMConte
                 
             # Отправляем финальное сообщение с клавиатурой
             completion_message = await message.answer(
-                "🎉 Congratulations!! 🎊 Your profile has been successfully created. The first step is done. Now you can start searching for your partner! ❤️", 
+                "💘 Congratulations!! 💘 Your profile has been successfully created. The first step is done. Now you can start searching for your partner! ❤️", 
                 reply_markup=profile_completion_keyboard
             )
             with SessionLocal() as session:

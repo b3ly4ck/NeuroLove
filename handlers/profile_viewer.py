@@ -23,6 +23,10 @@ MATCH_SEMAPHORE = Semaphore(4)  # Ограничение в 4 потока (по
 
 # Клавиатуры для рейтинга собеседника
 # Функция для создания клавиатуры рейтинга с разными ID пользователей
+def escape_md(text: str) -> str: # экранизация символов
+    escape_chars = '*[]()~`>#+-=|{}.!'
+    return ''.join(f'\\{char}' if char in escape_chars else char for char in text)
+heart_id = "\U0001FA77"
 def create_rating_keyboard(user_id: int, rated_user_id: int) -> InlineKeyboardMarkup:
     """Создает клавиатуру для оценки собеседника"""
     return InlineKeyboardMarkup(
@@ -612,18 +616,10 @@ async def back_to_menu_callback(callback: types.CallbackQuery, state: FSMContext
     # Отправляем новое сообщение с меню и возвращаем клавиатуру
     sent_message = await callback.bot.send_message(
         callback.message.chat.id,
-        "🧠 Let's find your perfect intellectual match! 💜\n\n"
-        "Choose your matching type:\n"
-        "- Random Match 🖤\n"
-        "- Match by Interests 💜\n\n"
-        "Both options will instantly connect you with active users! ⚡\n\n"
-        "💜 For Interest-Based Matching: The quality of your match depends on how well you expressed yourself during registration. The more you shared about your interests and personality, the better your neural match will be!\n\n"
-        "🖤 Our AI analyzes voice patterns that predict relationship success 3x better than visual attraction alone.\n\n"
-        "💜 Be respectful and engaging in your conversations - users who receive positive ratings get priority in future matches!\n\n"
+        text = escape_md('''💘So what are you going to do?💘
 
-        "✨ Ready to find your intellectual soulmate? \n" 
-        "💕 Select an option below and start connecting with like-minded people right now!", 
-        reply_markup=main_menu_keyboard  # Возвращаем клавиатуру с обычными кнопками
+Choose the next action...😴'''),
+        reply_markup=main_menu_keyboard, parse_mode='MarkdownV2'
     )
     
     # Сохраняем сообщение бота
@@ -658,18 +654,10 @@ async def back_to_menu_handler(message: types.Message, state: FSMContext):
     
     # Отправляем новое сообщение с меню
     sent_message = await message.answer(
-        "🧠 Let's find your perfect intellectual match! 💜\n\n"
-        "Choose your matching type:\n"
-        "- Random Match 🖤\n"
-        "- Match by Interests 💜\n\n"
-        "Both options will instantly connect you with active users! ⚡\n\n"
-        "💜 For Interest-Based Matching: The quality of your match depends on how well you expressed yourself during registration. The more you shared about your interests and personality, the better your neural match will be!\n\n"
-        "🖤 Our AI analyzes voice patterns that predict relationship success 3x better than visual attraction alone.\n\n"
-        "💜 Be respectful and engaging in your conversations - users who receive positive ratings get priority in future matches!\n\n"
+        text = escape_md('''💘So what are you going to do?💘
 
-        "✨ Ready to find your intellectual soulmate? \n" 
-        "💕 Select an option below and start connecting with like-minded people right now!",
-        reply_markup=main_menu_keyboard
+Choose the next action...😴'''),
+        reply_markup=main_menu_keyboard, parse_mode='MarkdownV2'
     )
     
     # Сохраняем сообщение бота
@@ -1372,18 +1360,10 @@ async def cancel_search_callback(callback: types.CallbackQuery, state: FSMContex
     
     # Отправляем сообщение о возврате в главное меню
     menu_message = await callback.message.answer(
-        "🧠 Let's find your perfect intellectual match! 💜\n\n"
-        "Choose your matching type:\n"
-        "- Random Match 🖤\n"
-        "- Match by Interests 💜\n\n"
-        "Both options will instantly connect you with active users! ⚡\n\n"
-        "💜 For Interest-Based Matching: The quality of your match depends on how well you expressed yourself during registration. The more you shared about your interests and personality, the better your neural match will be!\n\n"
-        "🖤 Our AI analyzes voice patterns that predict relationship success 3x better than visual attraction alone.\n\n"
-        "💜 Be respectful and engaging in your conversations - users who receive positive ratings get priority in future matches!\n\n"
+        text = escape_md('''💘So what are you going to do?💘
 
-        "✨ Ready to find your intellectual soulmate? \n" 
-        "💕 Select an option below and start connecting with like-minded people right now!",
-        reply_markup=main_menu_keyboard
+Choose the next action...😴'''),
+        reply_markup=main_menu_keyboard, parse_mode='MarkdownV2'
     )
     
     # Сохраняем сообщение
