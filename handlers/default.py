@@ -196,7 +196,7 @@ async def process_adult_no(callback: types.CallbackQuery, state: FSMContext):
     """Обработчик отказа от совершеннолетия"""
     # Редактируем сообщение
     await callback.message.edit_text(
-        "Sorry, but you must be at least 18 years old to use this bot."
+        "💘Oops...💘\n\nSorry, this bot is only for adults😭 \n\nBut we will really appreciate if you return when you grow up."
     )
     
     # Сбрасываем состояние
@@ -924,7 +924,7 @@ async def show_completion(message: types.Message, state: FSMContext, file_type: 
         
         # Отправляем сообщение об успешном создании с inline кнопками
         completion_message = await message.answer(
-            "🎉 Congratulations!! 🎊 Your profile has been successfully created. The first step is done. Now you can start searching for your partner! ❤️",
+            "💘 Congratulations!! 💘 \n\n Your profile has been successfully created. \n\n Now - let's start the search and let the AI do its thing. ",
             reply_markup=profile_completion_keyboard
         )
         
