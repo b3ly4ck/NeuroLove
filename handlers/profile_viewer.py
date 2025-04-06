@@ -14,6 +14,9 @@ from sqlalchemy import func
 import traceback
 import datetime
 from asyncio import Semaphore
+def escape_md(text: str, ignore_chars = "*_") -> str: # экранизация символов
+    escape_chars = '*[]()~`>#+-=|{}.!_'
+    return ''.join(f'\\{char}' if (char in escape_chars and char not in ignore_chars) else char for char in text)
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -23,9 +26,6 @@ MATCH_SEMAPHORE = Semaphore(4)  # Ограничение в 4 потока (по
 
 # Клавиатуры для рейтинга собеседника
 # Функция для создания клавиатуры рейтинга с разными ID пользователей
-def escape_md(text: str) -> str: # экранизация символов
-    escape_chars = '*[]()~`>#+-=|{}.!'
-    return ''.join(f'\\{char}' if char in escape_chars else char for char in text)
 heart_id = "\U0001FA77"
 def create_rating_keyboard(user_id: int, rated_user_id: int) -> InlineKeyboardMarkup:
     """Создает клавиатуру для оценки собеседника"""
@@ -616,9 +616,9 @@ async def back_to_menu_callback(callback: types.CallbackQuery, state: FSMContext
     # Отправляем новое сообщение с меню и возвращаем клавиатуру
     sent_message = await callback.bot.send_message(
         callback.message.chat.id,
-        text = escape_md('''💘So what are you going to do?💘
+        text = escape_md('''💘*So what are you going to do?*💘
 
-Choose the next action...😴'''),
+Choose the next action...😴''',  ignore_chars="*_"),
         reply_markup=main_menu_keyboard, parse_mode='MarkdownV2'
     )
     
@@ -654,9 +654,9 @@ async def back_to_menu_handler(message: types.Message, state: FSMContext):
     
     # Отправляем новое сообщение с меню
     sent_message = await message.answer(
-        text = escape_md('''💘So what are you going to do?💘
+        text = escape_md('''💘*So what are you going to do?*💘
 
-Choose the next action...😴'''),
+Choose the next action...😴''', ignore_chars="*_"),
         reply_markup=main_menu_keyboard, parse_mode='MarkdownV2'
     )
     
@@ -828,8 +828,10 @@ async def view_own_profile(message: types.Message, state: FSMContext):
         
         # Отправляем информацию о профиле
         profile_info_message = await message.answer(
-            f"🩷 Your Profile: 🩵\n🗣Name: {user.name}\n👩‍❤️‍👨Gender: {user.gender}",
-            reply_markup=profile_actions_keyboard
+            escape_md(f"""💘 *Your Profile:* 💘
+🗣Name: {user.name}
+👩‍❤️‍👨Gender: {user.gender}""", ignore_chars="*_"),
+            reply_markup=profile_actions_keyboard, parse_mode="MarkdownV2"
         )
         
         # Сохраняем сообщение с информацией
@@ -1171,8 +1173,8 @@ async def find_match_by_interests_handler(message: types.Message, state: FSMCont
     
     # Отправляем сообщение о начале поиска
     search_message = await message.answer(
-        text="🩷 Interest-Based Search Mode Activated! 🩵\n\n"
-        "Our AI is analyzing your voice patterns to find your intellectual soulmate! 💘\n\n"
+        text="💘 Interest-Based Search Mode Activated! 💘\n\n"
+        "Our AI is analyzing your voice patterns to find your intellectual soulmate! \n\n"
         "The neural network is comparing your unique interests with other active users right now...\n\n"
         "It may take some time ⏰...\n\n"
         "Did you know?\n"
@@ -1204,14 +1206,14 @@ async def find_match_by_interests_handler(message: types.Message, state: FSMCont
         
         # Если матч не найден, отправляем сообщение об ожидании
         waiting_message = await message.answer(
-            text="🩷 Interest-Based Search Mode Activated! 🩵\n\n"
-        "Our AI is analyzing your voice patterns to find your intellectual soulmate! 💘\n\n"
-        "The neural network is comparing your unique interests with other active users right now...\n\n"
-        "It may take some time ⏰...\n\n"
-        "Did you know?\n"
-        " • Voice-based matching has a 3x higher compatibility rate\n"
-        " • Users who express their interests clearly find deeper connections\n"
-        " • 92 % of our successful couples share similar neural patterns\n",
+            text="""💘 *Interest-Based Search Mode Activated!* 💘
+Our AI is analyzing your voice patterns to find your intellectual soulmate! 💘
+The neural network is comparing your unique interests with other active users right now...
+It may take some time ⏰...
+Did you know?
+• Voice-based matching has a 3x higher compatibility rate
+• Users who express their interests clearly find deeper connections
+• 92 % of our successful couples share similar neural patterns""", parse_mode='MarkdownV2',
             reply_markup=cancel_search_keyboard
         )
         
@@ -1271,7 +1273,7 @@ async def cancel_search_callback(callback: types.CallbackQuery, state: FSMContex
     
     # Отправляем сообщение о возврате в главное меню
     menu_message = await callback.message.answer(
-        text = escape_md('''💘So what are you going to do?💘
+        text = escape_md('''💘*So what are you going to do?*💘
 
 Choose the next action...😴'''),
         reply_markup=main_menu_keyboard, parse_mode='MarkdownV2'
@@ -1710,10 +1712,10 @@ async def create_instant_match(user_id: int, matched_id: int) -> bool:
                 # Отправляем сообщение о матче первому пользователю
                 user_message = await bot.send_message(
                     user_id,
-                    f"🩷It's been a match🩵\n\n"
-                    f"✨ You've connected with {matched_user.name}! ✨\n\n"
-                    f"Go start a conversation which can change everything!🔥",
-                    parse_mode="Markdown",
+                    escape_md(f"""💘It's been a match💘
+✨ You've connected with {matched_user.name}! ✨
+Go start a conversation which can change everything!🔥""", ignore_chars="*_"),
+                    parse_mode="MarkdownV2",
                     reply_markup=user_chat_keyboard
                 )
                 
@@ -1727,10 +1729,10 @@ async def create_instant_match(user_id: int, matched_id: int) -> bool:
                 # Отправляем сообщение о матче второму пользователю
                 matched_message = await bot.send_message(
                     matched_id,
-                    f"🩷It's been a match🩵\n\n"
-                    f"✨ You've connected with {user.name}! ✨\n\n"
-                    f"Go start a conversation which can change everything!🔥",
-                    parse_mode="Markdown",
+                    escape_md(f"""💘It's been a match💘
+✨ You've connected with {user.name}! ✨
+Go start a conversation which can change everything!🔥""", ignore_chars="*_"),
+                    parse_mode="MarkdownV2",
                     reply_markup=matched_chat_keyboard
                 )
                 
@@ -1948,10 +1950,10 @@ async def rate_user_callback(callback: types.CallbackQuery, state: FSMContext):
         
         thank_message = await callback.bot.send_message(
             callback.message.chat.id,
-            f"🩷Thank you for your rating!🩵\n\n"
-            "Your feedback helps make our community better🙏\n"
-            "You can now continue searching for new matches🔍",
-            reply_markup=main_menu_keyboard
+            text=escape_md("""💘*Thank you for your rating!*💘
+Your feedback helps make our community better🙏
+You can now continue searching for new matches🔍""", ignore_chars="*_"),
+            reply_markup=main_menu_keyboard, parse_mode='MarkdownV2'
         )
         
         # Сохраняем сообщение в БД

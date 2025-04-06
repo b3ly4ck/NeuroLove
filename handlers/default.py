@@ -45,9 +45,9 @@ router = Router()
 # Глобальный семафор для контроля количества одновременных регистраций
 REGISTRATION_SEMAPHORE = Semaphore(4)  # Ограничение в 4 потока (по числу ядер процессора)
 
-def escape_md(text: str) -> str: # экранизация символов
-    escape_chars = '*[]()~`>#+-=|{}.!'
-    return ''.join(f'\\{char}' if char in escape_chars else char for char in text)
+def escape_md(text: str, ignore_chars = "*_") -> str: # экранизация символов
+    escape_chars = '*[]()~`>#+-=|{}.!_'
+    return ''.join(f'\\{char}' if (char in escape_chars and char not in ignore_chars) else char for char in text)
 heart_id = "\U0001FA77"
 # Клавиатура для подтверждения совершеннолетия
 is_adult_keyboard = types.InlineKeyboardMarkup(
@@ -127,11 +127,11 @@ async def start_command_handler(message: types.Message, state: FSMContext):
     
     # Отправляем приветственное сообщение
     sent_message = await message.answer(
-        text = escape_md(f'''🩷Thanks for trusting us. We will deliver.🩵
-         
+        text = escape_md(f'''💘*Thanks for trusting us. We will deliver.*💘
+
 _Before we start, we must know..._
-            
-Are you 18+?🤔'''),
+
+Are you 18+?🤔''',  ignore_chars="*_"),
     reply_markup=is_adult_keyboard,  parse_mode='MarkdownV2'
     )
     
@@ -177,11 +177,11 @@ async def process_adult_yes(callback: types.CallbackQuery, state: FSMContext):
     
     # Редактируем сообщение
     await callback.message.edit_text(
-       text =  escape_md('''🩷Alright. Now, another question🩵
-                         
+    text =  escape_md('''💘*Alright. Now, another question.*💘
+
 1️⃣ What is your gender?👩‍❤️‍👨
 
-Remember: no lies🫡'''),
+''', ignore_chars="*_"),
         reply_markup=gender_keyboard, parse_mode='MarkdownV2'
     )
     
@@ -196,8 +196,12 @@ async def process_adult_no(callback: types.CallbackQuery, state: FSMContext):
     """Обработчик отказа от совершеннолетия"""
     # Редактируем сообщение
     await callback.message.edit_text(
-        "💘Oops...💘\n\nSorry, this bot is only for adults😭 \n\nBut we will really appreciate if you return when you grow up."
-    )
+        escape_md("""💘*Oops...*💘
+
+Sorry, this bot is only for adults😭
+
+_But we will really appreciate if you return when you grow up._""", ignore_chars="*_"
+        ))
     
     # Сбрасываем состояние
     await state.clear()
@@ -221,10 +225,10 @@ async def process_gender_selection(callback: types.CallbackQuery, state: FSMCont
     
     # Редактируем сообщение
     await callback.message.edit_text(
-       text =  escape_md('''🩷OK. Let's get acquainted.🩵
+        text =  escape_md('''💘*OK. Let's get acquainted.*💘
 
-2️⃣ Please, send us your real name.😇'''),
-     parse_mode='MarkdownV2'
+2️⃣ Please, send us your real name.😇''', ignore_chars="*_"),
+    parse_mode='MarkdownV2'
     )
     
     # Устанавливаем состояние для ожидания имени
@@ -260,9 +264,13 @@ async def name_handler(message: types.Message, state: FSMContext):
     await state.update_data(name=name)
     
     sent_message = await message.answer(
-        text = escape_md( '''
-        🩷Almost there. One last request.🩵\n\n3️⃣Record a story about yourself!🎥\n You can do a video message with your face or a voice message🎤\n\nShare your hobbies and what you do — up to one minute of anonymous audio or a quick video.⏰\n\nThis will help you to find people with similar interests faster⚡️
-'''), parse_mode='MarkdownV2'
+        text = escape_md( '''💘*Almost there. One last request.*💘
+        
+3️⃣Record a story about yourself!🎥
+You can do a video message with your face or a voice message🎤
+Remember - _everything you say may be used to give you a better match_
+You might want mention your age, university, major, hobbies, favorite  musical genres and movies. _In general, any personal trait you want us to take into account._
+''', ignore_chars="*_"), parse_mode='MarkdownV2'
     )
     with SessionLocal() as session:
         bot_message = DBMessage(
@@ -367,9 +375,11 @@ async def media_handler(message: types.Message, state: FSMContext):
             
             # Запрашиваем фотографию
             photo_request = await message.answer(
-                "🩷 Perfect! Your voice message sounds amazing!🩵\n\n"
-                "4️⃣ Now, please share a photo of yourself with a clear face view.\n\n"
-                "✨ Remember, authenticity attracts authentic connections!"
+                escape_md("""💘 *Perfect! Your voice message sounds amazing!*💘
+                
+4️⃣ Now, please share a photo of yourself with a clear face view.
+                
+✨ Remember, authenticity attracts authentic connections!""", ignore_chars="*_"), parse_mode='MarkdownV2'
             )
             
             # Сохраняем сообщение в БД
@@ -862,7 +872,7 @@ async def show_completion(message: types.Message, state: FSMContext, file_type: 
                 
                 # Приоритет: транскрипция голоса -> транскрипция видео -> имя пользователя
                 transcription_text = data.get('voice_transcription') or \
-                                  data.get('video_note_transcription')
+                                data.get('video_note_transcription')
             
             # Если транскрипция все равно не найдена, используем имя пользователя
             if not transcription_text:
@@ -900,7 +910,9 @@ async def show_completion(message: types.Message, state: FSMContext, file_type: 
         
         # Отправляем сообщение об успешном создании с inline кнопками
         completion_message = await message.answer(
-            "🩷 Congratulations!! 🩵 \n\n  Your profile has been successfully created. ✅ \n\n  Now - let's start the search and let the AI do its thing🚀 ",
+            escape_md("""💘 *Congratulations!!* 💘
+Your profile has been successfully created. ✅ 
+Now - let's start the search and let the AI do its thing🚀 """, ignore_chars="_*"), parse_mode='MarkdownV2',
             reply_markup=profile_completion_keyboard
         )
         
@@ -1156,5 +1168,3 @@ async def test_topic(message: types.Message):
 def register_command_handlers(dp):
     dp.include_router(router)
     
-
-       

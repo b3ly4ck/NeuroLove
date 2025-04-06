@@ -141,7 +141,7 @@ async def check_registration(message: types.Message, state: FSMContext):
     # Если пользователь существует, показываем приветствие
     if is_registered:
         sent_message = await message.answer(
-             text = escape_md('''💘So what are you going to do?💘
+             text = escape_md('''💘*So what are you going to do?*💘
 
 Choose the next action...😴'''),
             reply_markup=main_menu_keyboard, parse_mode='MarkdownV2'  # Используем клавиатуру с обычными кнопками
