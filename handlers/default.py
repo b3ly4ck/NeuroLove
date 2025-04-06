@@ -486,6 +486,31 @@ async def media_handler(message: types.Message, state: FSMContext):
             except Exception as e:
                 logger.error(f"Error deleting original video message: {e}")
 
+            # Очищаем чат от предыдущих сообщений
+            await clean_messages(message.bot, message.chat.id, message.message_id)
+            logger.info("Chat cleared before sending video message and congratulations")
+
+            # Отправляем видеосообщение пользователю
+            try:
+                video_file = FSInputFile(video_path)
+                video_message = await message.answer_video_note(video_file)
+                logger.info(f"Video message sent back to user: {video_message.message_id}")
+                
+                # Сохраняем сообщение в БД
+                with SessionLocal() as session:
+                    video_msg_db = DBMessage(
+                        user_id=message.chat.id,
+                        message_id=video_message.message_id
+                    )
+                    session.add(video_msg_db)
+                    session.commit()
+                
+                # Сохраняем file_id в состоянии
+                await state.update_data(video_file_id=video_note.file_id)
+                logger.info(f"Video file_id saved to state: {video_note.file_id}")
+            except Exception as e:
+                logger.error(f"Error sending video message back to user: {e}")
+
             # Отправляем анкету
             await show_completion(message, state, "video_note", video_note.file_id)
         except Exception as e:
@@ -699,39 +724,9 @@ async def process_photo_and_create_video(message: types.Message, state: FSMConte
                 session.commit()
                 logger.info(f"Данные пользователя сохранены в БД")
                 
-            # Отправляем финальное сообщение с клавиатурой
-            completion_message = await message.answer(
-                "💘 Congratulations!! 💘 Your profile has been successfully created. The first step is done. Now you can start searching for your partner! ❤️", 
-                reply_markup=profile_completion_keyboard
-            )
-            with SessionLocal() as session:
-                bot_message = DBMessage(
-                    user_id=message.chat.id,
-                    message_id=completion_message.message_id
-                )
-                session.add(bot_message)
-                session.commit()
+            # Вызываем show_completion для создания эмбединга
+            await show_completion(message, state, "voice", video_message.video_note.file_id)
                 
-            # Отправляем статистику в группу
-            try:
-                stats = await get_users_statistics()
-                new_user_data = await state.get_data()
-                notification = (
-                    "🆕 New Profile Created!\n"
-                    f"Gender: {'👨' if new_user_data['gender'] == 'Male' else '👩'}\n\n"
-                    f"{stats}"
-                )
-                await bot.send_message(
-                    chat_id=STATS_GROUP_ID,
-                    message_thread_id=STATS_TOPIC_ID,  # Указываем ID топика
-                    text=notification
-                )
-            except Exception as e:
-                logger.error(f"Failed to send stats to group: {e}")
-                
-            await state.set_state(UserForm.edit_profile)
-            logger.info(f"Процесс регистрации успешно завершен")
-            
         except Exception as e:
             logger.error(f"Ошибка при отправке видео: {e}")
             error_message = await message.answer(f"Error sending video: {str(e)}")
@@ -769,9 +764,6 @@ async def show_completion(message: types.Message, state: FSMContext, file_type: 
         # Получаем данные состояния
         data = await state.get_data()
         logger.info(f"Данные состояния при завершении регистрации: {data}")
-        
-        # Очищаем старые сообщения
-        await clean_messages(message.bot, message.chat.id, message.message_id)
         
         # Если user_id отсутствует, используем ID из сообщения
         if 'user_id' not in data:
@@ -842,18 +834,20 @@ async def show_completion(message: types.Message, state: FSMContext, file_type: 
             logger.info(f"Состояние сброшено из-за отсутствия полей: {missing_fields_str}")
             return
         
-        # Сохраняем пользователя в базу данных
-        with SessionLocal() as session:
-            new_user = User(
-                user_id=data['user_id'],
-                username=data.get('username'),
-                name=data['name'],
-                age=data['age'],
-                gender=data['gender'],
-                video_file_id=file_id
-            )
-            session.add(new_user)
-            session.commit()
+        # Для видеосообщений сохраняем пользователя в БД
+        if file_type == 'video_note':
+            with SessionLocal() as session:
+                new_user = User(
+                    user_id=data['user_id'],
+                    username=data.get('username'),
+                    name=data['name'],
+                    age=data['age'],
+                    gender=data['gender'],
+                    video_file_id=file_id
+                )
+                session.add(new_user)
+                session.commit()
+                logger.info(f"Пользователь {data['user_id']} сохранен в БД для видеосообщения")
         
         # Создаем и сохраняем эмбединг для пользователя
         try:
@@ -906,21 +900,6 @@ async def show_completion(message: types.Message, state: FSMContext, file_type: 
                 logger.warning(f"[ЭМБЕДИНГ] Отсутствует текст для создания эмбединга пользователя {data['user_id']}")
         except Exception as e:
             logger.error(f"[ЭМБЕДИНГ] Ошибка при создании эмбединга: {e}")
-        
-        # Отправляем видеосообщение пользователю
-        video_message = await message.answer_video_note(file_id)
-        
-        # Сохраняем ID видеосообщения в состоянии пользователя
-        await state.update_data(video_message_id=video_message.message_id)
-        
-        # Сохраняем сообщение бота в базе данных
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=video_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
         
         # Отправляем сообщение об успешном создании с inline кнопками
         completion_message = await message.answer(
