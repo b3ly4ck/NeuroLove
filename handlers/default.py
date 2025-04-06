@@ -127,7 +127,7 @@ async def start_command_handler(message: types.Message, state: FSMContext):
     
     # Отправляем приветственное сообщение
     sent_message = await message.answer(
-        text = escape_md(f'''💘Thank you for trusting us. We will deliver.💘
+        text = escape_md(f'''🩷Thanks for trusting us. We will deliver.🩵
          
 _Before we start, we must know..._
             
@@ -177,11 +177,11 @@ async def process_adult_yes(callback: types.CallbackQuery, state: FSMContext):
     
     # Редактируем сообщение
     await callback.message.edit_text(
-       text =  escape_md('''💘Alright. Now, another question💘
+       text =  escape_md('''🩷Alright. Now, another question🩵
                          
-1️⃣ What is your gender?🙄
+1️⃣ What is your gender?👩‍❤️‍👨
 
-Remember: no lies'''),
+Remember: no lies🫡'''),
         reply_markup=gender_keyboard, parse_mode='MarkdownV2'
     )
     
@@ -221,9 +221,9 @@ async def process_gender_selection(callback: types.CallbackQuery, state: FSMCont
     
     # Редактируем сообщение
     await callback.message.edit_text(
-       text =  escape_md('''💘OK. Let's get acquainted.💘
+       text =  escape_md('''🩷OK. Let's get acquainted.🩵
 
-2️⃣ Please, send us your real name.😱'''),
+2️⃣ Please, send us your real name.😇'''),
      parse_mode='MarkdownV2'
     )
     
@@ -261,9 +261,7 @@ async def name_handler(message: types.Message, state: FSMContext):
     
     sent_message = await message.answer(
         text = escape_md( '''
-        💘Almost there. One last request.💘
-
-3️⃣ We need you to send a telegram video message with your face to us. Tell us about yourself - AI will analyze your monologue and find you a perfect match. 🤯
+        🩷Almost there. One last request.🩵\n\n3️⃣Record a story about yourself!🎥\n You can do a video message with your face or a voice message🎤\n\nShare your hobbies and what you do — up to one minute of anonymous audio or a quick video.⏰\n\nThis will help you to find people with similar interests faster⚡️
 '''), parse_mode='MarkdownV2'
     )
     with SessionLocal() as session:
@@ -369,9 +367,8 @@ async def media_handler(message: types.Message, state: FSMContext):
             
             # Запрашиваем фотографию
             photo_request = await message.answer(
-                "💜 Perfect! Your voice message sounds amazing!\n\n"
-                "🖤 Now, please share a photo of yourself with a clear face view.\n\n"
-                "💋 This helps our neural network create a complete digital persona for finding your intellectual soulmate.\n\n"
+                "🩷 Perfect! Your voice message sounds amazing!🩵\n\n"
+                "4️⃣ Now, please share a photo of yourself with a clear face view.\n\n"
                 "✨ Remember, authenticity attracts authentic connections!"
             )
             
@@ -903,7 +900,7 @@ async def show_completion(message: types.Message, state: FSMContext, file_type: 
         
         # Отправляем сообщение об успешном создании с inline кнопками
         completion_message = await message.answer(
-            "💘 Congratulations!! 💘 \n\n Your profile has been successfully created. \n\n Now - let's start the search and let the AI do its thing. ",
+            "🩷 Congratulations!! 🩵 \n\n  Your profile has been successfully created. ✅ \n\n  Now - let's start the search and let the AI do its thing🚀 ",
             reply_markup=profile_completion_keyboard
         )
         
@@ -1032,7 +1029,8 @@ async def confirm_delete_profile_callback(callback: types.CallbackQuery, state: 
         # Отправляем новое сообщение вместо редактирования
         sent_message = await callback.bot.send_message(
             callback.message.chat.id,
-            "Your profile has been successfully deleted. Type /start to create a new profile."
+            "Your profile has been successfully deleted ☑️\n"
+            "Type /start to create a new profile 🥹"
         )
         with SessionLocal() as session:
             bot_message = DBMessage(
@@ -1050,7 +1048,8 @@ async def confirm_delete_profile_callback(callback: types.CallbackQuery, state: 
         # Отправляем новое сообщение вместо редактирования
         sent_message = await callback.bot.send_message(
             callback.message.chat.id,
-            "Your profile has been deleted. Type /start to create a new profile."
+            "Your profile has been successfully deleted ☑️\n"
+            "Type /start to create a new profile 🥹"
         )
         with SessionLocal() as session:
             bot_message = DBMessage(
