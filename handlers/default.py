@@ -7,7 +7,7 @@ import os
 from aiogram.types import PhotoSize
 import logging
 from PIL import Image
-from db.users_db import SessionLocal, Message as DBMessage, User, ViewedProfile, Like
+from db.users_db import SessionLocal, Message as DBMessage, User
 from utils.message_cleaner import clean_messages
 from .voice_handler import handle_voice
 from .image_handler import handle_photo
@@ -19,14 +19,15 @@ from handlers.video_processor import (
 )
 from aiogram.types import FSInputFile
 from handlers.shared import UserForm, profile_completion_keyboard, main_menu_keyboard
-import re  # Добавьте этот импорт в начало файла, если его еще нет
+import re
 import tempfile
 from utils.face_detection import detect_faces_in_video
 from utils.nudity_detection import detect_nudity_in_video
 from utils.stats import get_users_statistics
-from bot import bot, ADMIN_ID, STATS_GROUP_ID, STATS_TOPIC_ID  # Добавляем импорт необходимых констант
+from bot import bot, ADMIN_ID, STATS_GROUP_ID, STATS_TOPIC_ID
 from utils.speech_utils import transcribe_video_note, get_user_transcription, delete_user_transcriptions
 from asyncio import Semaphore
+from utils.bot_responses import *  # Импортируем все ответы бота
 
 # В начало файла после импортов добавляем создание временных директорий
 # Создаем временные директории
@@ -45,34 +46,55 @@ router = Router()
 # Глобальный семафор для контроля количества одновременных регистраций
 REGISTRATION_SEMAPHORE = Semaphore(4)  # Ограничение в 4 потока (по числу ядер процессора)
 
-def escape_md(text: str, ignore_chars = "*_") -> str: # экранизация символов
-    escape_chars = '*[]()~`>#+-=|{}.!_'
-    return ''.join(f'\\{char}' if (char in escape_chars and char not in ignore_chars) else char for char in text)
+# Функция для экранирования символов Markdown
+def escape_md(text: str, ignore_chars: str = "") -> str:
+    """
+    Экранирует специальные символы Markdown V2, кроме указанных в ignore_chars.
+    
+    Args:
+        text: Текст для экранирования
+        ignore_chars: Строка символов, которые не нужно экранировать
+        
+    Returns:
+        str: Текст с экранированными символами
+    """
+    # Список символов, которые нужно экранировать в Markdown V2
+    special_chars = ['_', '*', '[', ']', '(', ')', '~', '`', '>', '#', '+', '-', '=', '|', '{', '}', '.', '!']
+    
+    result = []
+    for char in text:
+        if char in special_chars and char not in ignore_chars:
+            result.append('\\' + char)
+        else:
+            result.append(char)
+    
+    return ''.join(result)
+
 heart_id = "\U0001FA77"
 # Клавиатура для подтверждения совершеннолетия
 is_adult_keyboard = types.InlineKeyboardMarkup(
     inline_keyboard=[
-        [types.InlineKeyboardButton(text="✅ Yes, I am 18+", callback_data="adult_yes")],
-        [types.InlineKeyboardButton(text="❌ No, I am under 18", callback_data="adult_no")]
+        [types.InlineKeyboardButton(text=BUTTON_YES_18, callback_data="adult_yes")],
+        [types.InlineKeyboardButton(text=BUTTON_NO_18, callback_data="adult_no")]
     ]
 )
 
 # Клавиатура для выбора пола
 gender_keyboard = types.InlineKeyboardMarkup(
     inline_keyboard=[
-        [types.InlineKeyboardButton(text="👩 Female", callback_data="gender_female")],
-        [types.InlineKeyboardButton(text="👨 Male", callback_data="gender_male")]
+        [types.InlineKeyboardButton(text=BUTTON_FEMALE, callback_data="gender_female")],
+        [types.InlineKeyboardButton(text=BUTTON_MALE, callback_data="gender_male")]
     ]
 )
 
 # Клавиатура для редактирования профиля
 edit_profile_keyboard = types.InlineKeyboardMarkup(
     inline_keyboard=[
-        [types.InlineKeyboardButton(text="Edit Name", callback_data="edit_name")],
-        [types.InlineKeyboardButton(text="Edit Gender", callback_data="edit_gender")],
-        [types.InlineKeyboardButton(text="Edit Media", callback_data="edit_media")],
-        [types.InlineKeyboardButton(text="Delete Profile", callback_data="delete_profile")],
-        [types.InlineKeyboardButton(text="Back to Menu", callback_data="back_to_menu")]
+        [types.InlineKeyboardButton(text=BUTTON_EDIT_NAME, callback_data="edit_name")],
+        [types.InlineKeyboardButton(text=BUTTON_EDIT_GENDER, callback_data="edit_gender")],
+        [types.InlineKeyboardButton(text=BUTTON_EDIT_MEDIA, callback_data="edit_media")],
+        [types.InlineKeyboardButton(text=BUTTON_DELETE_PROFILE, callback_data="delete_profile")],
+        [types.InlineKeyboardButton(text=BUTTON_BACK_TO_MENU, callback_data="back_to_menu")]
     ]
 )
 
@@ -105,13 +127,7 @@ async def start_command_handler(message: types.Message, state: FSMContext):
     # Проверяем наличие username
     if not message.from_user.username:
         # Если username отсутствует, отправляем сообщение с инструкцией
-        sent_message = await message.answer(
-            "⚠️ To use this bot, you need to set a username in your Telegram settings.\n\n"
-            "1. Go to Settings → Edit Profile\n"
-            "2. Set a username\n"
-            "3. Return to this chat and type /start again\n\n"
-            "A username is required for other users to be able to contact you."
-        )
+        sent_message = await message.answer(ERROR_NO_USERNAME)
         
         # Сохраняем сообщение бота
         with SessionLocal() as session:
@@ -127,12 +143,9 @@ async def start_command_handler(message: types.Message, state: FSMContext):
     
     # Отправляем приветственное сообщение
     sent_message = await message.answer(
-        text = escape_md(f'''💘*Thanks for trusting us. We will deliver.*💘
-
-_Before we start, we must know..._
-
-Are you 18+?🤔''',  ignore_chars="*_"),
-    reply_markup=is_adult_keyboard,  parse_mode='MarkdownV2'
+        text=escape_md(WELCOME_MESSAGE, ignore_chars="*_"),
+        reply_markup=is_adult_keyboard,
+        parse_mode='MarkdownV2'
     )
     
     # Сохраняем сообщение бота
@@ -150,138 +163,131 @@ Are you 18+?🤔''',  ignore_chars="*_"),
 @router.callback_query(UserForm.is_adult, F.data == "adult_yes")
 async def process_adult_yes(callback: types.CallbackQuery, state: FSMContext):
     """Обработчик подтверждения совершеннолетия"""
-    # Проверяем наличие username
-    if not callback.from_user.username:
-        # Если username отсутствует, отправляем сообщение с инструкцией
+    try:
+        # Проверяем наличие username
+        if not callback.from_user.username:
+            # Если username отсутствует, отправляем сообщение с инструкцией
+            await callback.message.edit_text(ERROR_NO_USERNAME)
+            
+            # Сбрасываем состояние
+            await state.clear()
+            
+            # Отвечаем на callback, чтобы убрать часы загрузки
+            await callback.answer()
+            return
+        
+        # Сохраняем ID пользователя и имя пользователя
+        user_id = callback.from_user.id
+        username = callback.from_user.username
+        
+        # Обновляем данные пользователя
+        await state.update_data(is_adult=True, age=18, user_id=user_id, username=username)
+        
+        # Редактируем сообщение
         await callback.message.edit_text(
-            "⚠️ To use this bot, you need to set a username in your Telegram settings.\n\n"
-            "1. Go to Settings → Edit Profile\n"
-            "2. Set a username\n"
-            "3. Return to this chat and type /start again\n\n"
-            "A username is required for other users to be able to contact you."
+            text=escape_md(AGE_YES, ignore_chars="*_"),
+            reply_markup=gender_keyboard,
+            parse_mode='MarkdownV2'
         )
+        
+        # Устанавливаем состояние для ожидания выбора пола
+        await state.set_state(UserForm.gender)
+        
+        # Отвечаем на callback, чтобы убрать часы загрузки
+        await callback.answer()
+    except Exception as e:
+        logger.error(f"Error in process_adult_yes: {e}")
+        await callback.answer("An error occurred. Please try again.", show_alert=True)
+
+@router.callback_query(UserForm.is_adult, F.data == "adult_no")
+async def process_adult_no(callback: types.CallbackQuery, state: FSMContext):
+    """Обработчик отказа от совершеннолетия"""
+    try:
+        # Редактируем сообщение
+        await callback.message.edit_text(AGE_NO)
         
         # Сбрасываем состояние
         await state.clear()
         
         # Отвечаем на callback, чтобы убрать часы загрузки
         await callback.answer()
-        return
-    
-    # Сохраняем ID пользователя и имя пользователя
-    user_id = callback.from_user.id
-    username = callback.from_user.username
-    
-    # Обновляем данные пользователя
-    await state.update_data(is_adult=True, age=18, user_id=user_id, username=username)
-    
-    # Редактируем сообщение
-    await callback.message.edit_text(
-    text =  escape_md('''💘*Alright. Now, another question.*💘
-
-1️⃣ What is your gender?👩‍❤️‍👨
-
-''', ignore_chars="*_"),
-        reply_markup=gender_keyboard, parse_mode='MarkdownV2'
-    )
-    
-    # Устанавливаем состояние для ожидания выбора пола
-    await state.set_state(UserForm.gender)
-    
-    # Отвечаем на callback, чтобы убрать часы загрузки
-    await callback.answer()
-
-@router.callback_query(UserForm.is_adult, F.data == "adult_no")
-async def process_adult_no(callback: types.CallbackQuery, state: FSMContext):
-    """Обработчик отказа от совершеннолетия"""
-    # Редактируем сообщение
-    await callback.message.edit_text(
-        escape_md("""💘*Oops...*💘
-
-Sorry, this bot is only for adults😭
-
-_But we will really appreciate if you return when you grow up._""", ignore_chars="*_"
-        ))
-    
-    # Сбрасываем состояние
-    await state.clear()
-    
-    # Отвечаем на callback, чтобы убрать часы загрузки
-    await callback.answer()
+    except Exception as e:
+        logger.error(f"Error in process_adult_no: {e}")
+        await callback.answer("An error occurred. Please try again.", show_alert=True)
 
 @router.callback_query(UserForm.gender)
 async def process_gender_selection(callback: types.CallbackQuery, state: FSMContext):
     """Обработчик выбора пола"""
-    # Получаем выбранный пол
-    gender_data = callback.data.split("_")[1]
-    gender_map = {
-        "female": "Female",
-        "male": "Male"
-    }
-    gender = gender_map.get(gender_data, "Other")
-    
-    # Обновляем данные пользователя
-    await state.update_data(gender=gender)
-    
-    # Редактируем сообщение
-    await callback.message.edit_text(
-        text =  escape_md('''💘*OK. Let's get acquainted.*💘
-
-2️⃣ Please, send us your real name.😇''', ignore_chars="*_"),
-    parse_mode='MarkdownV2'
-    )
-    
-    # Устанавливаем состояние для ожидания имени
-    await state.set_state(UserForm.name)
-
-    # Отвечаем на callback, чтобы убрать часы загрузки
-    await callback.answer()
+    try:
+        # Получаем выбранный пол
+        gender_data = callback.data.split("_")[1]
+        gender_map = {
+            "female": "Female",
+            "male": "Male"
+        }
+        gender = gender_map.get(gender_data, "Other")
+        
+        # Обновляем данные пользователя
+        await state.update_data(gender=gender)
+        
+        # Редактируем сообщение
+        await callback.message.edit_text(
+            text=escape_md(GENDER_SELECTED, ignore_chars="*_"),
+            parse_mode='MarkdownV2'
+        )
+        
+        # Устанавливаем состояние для ожидания имени
+        await state.set_state(UserForm.name)
+        
+        # Отвечаем на callback, чтобы убрать часы загрузки
+        await callback.answer()
+    except Exception as e:
+        logger.error(f"Error in process_gender_selection: {e}")
+        await callback.answer("An error occurred. Please try again.", show_alert=True)
 
 @router.message(UserForm.name, F.text)
 async def name_handler(message: types.Message, state: FSMContext):
-    name = message.text.strip()
-    
-    # Проверяем, что имя не содержит цифр и имеет минимальную длину
-    if len(name) < 2 or re.search(r'\d', name):
-        await send_error_message(
-            message, 
-            "Please enter a valid name (minimum 2 characters, no digits)"
-        )
-        return 
-    
-    # Если имя валидное, очищаем старые сообщения
-    await clean_messages(message.bot, message.chat.id, message.message_id)
-    
-    # Сохраняем сообщение пользователя
-    with SessionLocal() as session:
-        new_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=message.message_id
-        )
-        session.add(new_message)
-        session.commit()
-    
-    await state.update_data(name=name)
-    
-    sent_message = await message.answer(
-        text = escape_md( '''💘*Almost there. One last request.*💘
+    """Обработчик текстового сообщения с именем"""
+    try:
+        name = message.text.strip()
         
-3️⃣Record a story about yourself!🎥
-You can do a video message with your face or a voice message🎤
-Remember - _everything you say may be used to give you a better match_
-You might want mention your age, university, major, hobbies, favorite  musical genres and movies. _In general, any personal trait you want us to take into account._
-''', ignore_chars="*_"), parse_mode='MarkdownV2'
-    )
-    with SessionLocal() as session:
-        bot_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=sent_message.message_id
+        # Проверяем, что имя не содержит цифр и имеет минимальную длину
+        if len(name) < 2 or re.search(r'\d', name):
+            await send_error_message(message, NAME_INVALID)
+            return 
+        
+        # Если имя валидное, очищаем старые сообщения
+        await clean_messages(message.bot, message.chat.id, message.message_id)
+        
+        # Сохраняем сообщение пользователя
+        with SessionLocal() as session:
+            new_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=message.message_id
+            )
+            session.add(new_message)
+            session.commit()
+        
+        await state.update_data(name=name)
+        
+        sent_message = await message.answer(
+            text=escape_md(NAME_ACCEPTED, ignore_chars="*_"),
+            parse_mode='MarkdownV2'
         )
-        session.add(bot_message)
-        session.commit()
-    
-    # Устанавливаем состояние для ожидания медиа
-    await state.set_state(UserForm.media)
+        
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=sent_message.message_id
+            )
+            session.add(bot_message)
+            session.commit()
+        
+        # Устанавливаем состояние для ожидания медиа
+        await state.set_state(UserForm.media)
+    except Exception as e:
+        logger.error(f"Error in name_handler: {e}")
+        await message.answer("An error occurred. Please try again.")
 
 # Обработчик голосовых сообщений в состоянии ввода имени
 @router.message(UserForm.name, F.voice)
@@ -318,7 +324,28 @@ async def media_handler(message: types.Message, state: FSMContext):
         # Транскрибируем голосовое сообщение
         try:
             from utils.speech_utils import transcribe_voice_message
-            transcription = await transcribe_voice_message(message, state)
+            transcription_result = await transcribe_voice_message(message, state)
+            
+            # Проверяем формат результата
+            if isinstance(transcription_result, tuple):
+                # Новый формат: (текст, флаг_короткого_сообщения)
+                transcription, is_too_short = transcription_result
+                if is_too_short:
+                    logger.info(f"Сообщение слишком короткое (менее 10 слов)")
+                    # Отправляем временное сообщение
+                    error_msg = await message.answer(MEDIA_SHORT)
+                    # Ждем 5 секунд и удаляем сообщение
+                    await asyncio.sleep(5)
+                    try:
+                        await error_msg.delete()
+                        logger.info("Сообщение о коротком сообщении удалено")
+                    except Exception as e:
+                        logger.error(f"Ошибка при удалении сообщения о коротком сообщении: {e}")
+                    return  # Прекращаем обработку, так как сообщение уже отправлено пользователю
+            else:
+                # Старый формат или None
+                transcription = transcription_result
+                
             if transcription:
                 print(f"\n[ТРАНСКРИБАЦИЯ ГОЛОСА] Пользователь {message.from_user.id}: {transcription}\n")
             else:
@@ -364,9 +391,9 @@ async def media_handler(message: types.Message, state: FSMContext):
                     missing_fields.append("пол")
                 
                 missing_fields_str = ", ".join(missing_fields)
-                warning_message = f"Для завершения регистрации не хватает информации: {missing_fields_str}."
+                warning_message = ERROR_MISSING_FIELDS.format(missing_fields_str)
                 
-                await message.answer(warning_message + " Пожалуйста, пройдите регистрацию заново.")
+                await message.answer(warning_message)
                 
                 # Возвращаемся к вопросу о возрасте и продолжаем стандартный поток
                 await state.set_state(UserForm.is_adult)
@@ -374,13 +401,7 @@ async def media_handler(message: types.Message, state: FSMContext):
                 return
             
             # Запрашиваем фотографию
-            photo_request = await message.answer(
-                escape_md("""💘 *Perfect! Your voice message sounds amazing!*💘
-                
-4️⃣ Now, please share a photo of yourself with a clear face view.
-                
-✨ Remember, authenticity attracts authentic connections!""", ignore_chars="*_"), parse_mode='MarkdownV2'
-            )
+            photo_request = await message.answer(MEDIA_SUCCESS)
             
             # Сохраняем сообщение в БД
             with SessionLocal() as session:
@@ -396,7 +417,7 @@ async def media_handler(message: types.Message, state: FSMContext):
             return
         else:
             # Если обработка голосового сообщения не удалась
-            error_message = await message.answer("Error processing voice message. Please try again.")
+            error_message = await message.answer(ERROR_PROCESSING)
             
             # Сохраняем сообщение об ошибке в БД
             with SessionLocal() as session:
@@ -420,7 +441,7 @@ async def media_handler(message: types.Message, state: FSMContext):
             await message.bot.download_file(file.file_path, video_path)
             
             # Check for face in video
-            processing_message = await message.answer("Processing your video... Please wait.")
+            processing_message = await message.answer(MEDIA_PROCESSING)
             
             # First check for inappropriate content
             is_safe, nsfw_intervals, nsfw_confidence = detect_nudity_in_video(video_path, check_interval=5)
@@ -440,7 +461,7 @@ async def media_handler(message: types.Message, state: FSMContext):
                     logger.error(f"Error deleting video: {e}")
                 
                 # Send temporary error message
-                error_msg = await message.answer("Your face is not visible throughout the video. Please record a video where your face is clearly visible.")
+                error_msg = await message.answer(MEDIA_NO_FACE)
                 
                 # Wait 5 seconds and delete error message
                 await asyncio.sleep(5)
@@ -463,7 +484,7 @@ async def media_handler(message: types.Message, state: FSMContext):
                     logger.error(f"Error deleting video: {e}")
                 
                 # Send temporary error message
-                error_msg = await message.answer("Your face is not visible throughout the video. Please record a video where your face is clearly visible.")
+                error_msg = await message.answer(MEDIA_NO_FACE)
                 
                 # Wait 5 seconds and delete error message
                 await asyncio.sleep(5)
@@ -477,7 +498,19 @@ async def media_handler(message: types.Message, state: FSMContext):
             # Видео прошло валидацию, теперь делаем транскрибацию
             try:
                 from utils.speech_utils import transcribe_video_note
-                transcription = await transcribe_video_note(message, state)
+                transcription_result = await transcribe_video_note(message, state)
+                
+                # Проверяем формат результата
+                if isinstance(transcription_result, tuple):
+                    # Новый формат: (текст, флаг_короткого_сообщения)
+                    transcription, is_too_short = transcription_result
+                    if is_too_short:
+                        logger.info(f"Сообщение слишком короткое (менее 10 слов)")
+                        return  # Прекращаем обработку, так как сообщение уже отправлено пользователю
+                else:
+                    # Старый формат или None
+                    transcription = transcription_result
+                
                 if transcription:
                     print(f"\n[ТРАНСКРИБАЦИЯ ВИДЕО] Пользователь {message.from_user.id}: {transcription}\n")
                 else:
@@ -758,165 +791,52 @@ async def process_photo_and_create_video(message: types.Message, state: FSMConte
 async def show_completion(message: types.Message, state: FSMContext, file_type: str, file_id: str):
     """
     Завершает регистрацию пользователя, сохраняет профиль и отправляет подтверждение.
-    
-    Проверяет наличие всех необходимых данных и создает профиль пользователя.
-    Если данные неполные, отправляет сообщение об ошибке и сбрасывает состояние.
     """
-    # Используем семафор для ограничения количества одновременных регистраций
-    async with REGISTRATION_SEMAPHORE:
-        # Логируем начало завершения регистрации
-        current_state = await state.get_state()
-        logger.info(f"Завершение регистрации для пользователя {message.from_user.id}, тип файла: {file_type}, текущее состояние: {current_state}")
-        
+    try:
         # Получаем данные состояния
         data = await state.get_data()
-        logger.info(f"Данные состояния при завершении регистрации: {data}")
+        user_id = data.get('user_id', message.from_user.id)
         
-        # Если user_id отсутствует, используем ID из сообщения
-        if 'user_id' not in data:
-            data['user_id'] = message.from_user.id
-            await state.update_data(user_id=message.from_user.id)
-            logger.info(f"Добавлен user_id в состояние: {message.from_user.id}")
-        
-        # Проверяем наличие username
-        if not message.from_user.username:
-            # Если username отсутствует, отправляем сообщение с инструкцией
-            logger.warning(f"У пользователя {message.from_user.id} отсутствует username")
-            sent_message = await message.answer(
-                "⚠️ To use this bot, you need to set a username in your Telegram settings.\n\n"
-                "1. Go to Settings → Edit Profile\n"
-                "2. Set a username\n"
-                "3. Return to this chat and type /start again\n\n"
-                "A username is required for other users to be able to contact you."
+        # Создаем нового пользователя
+        with SessionLocal() as session:
+            new_user = User(
+                user_id=user_id,
+                username=data.get('username'),
+                name=data['name'],
+                gender=data['gender'],
+                video_file_id=file_id
             )
+            session.add(new_user)
+            session.commit()
             
-            # Сохраняем сообщение бота
-            with SessionLocal() as session:
-                bot_message = DBMessage(
-                    user_id=message.chat.id,
-                    message_id=sent_message.message_id
-                )
-                session.add(bot_message)
-                session.commit()
-            
-            # Сбрасываем состояние
-            await state.clear()
-            logger.info(f"Состояние сброшено из-за отсутствия username")
-            
-            # Не продолжаем регистрацию
-            return
+        # Отправляем информацию о профиле
+        profile_info = escape_md(PROFILE_INFO.format(
+            data['name'],
+            data['gender']
+        ), ignore_chars="*_")
         
-        # Если username отсутствует в данных, используем username из сообщения
-        if 'username' not in data:
-            data['username'] = message.from_user.username
-            await state.update_data(username=message.from_user.username)
-            logger.info(f"Добавлен username в состояние: {message.from_user.username}")
+        profile_message = await message.answer(
+            text=profile_info,
+            parse_mode='MarkdownV2'
+        )
         
-        # Проверяем наличие обязательных полей
-        required_fields = ['name', 'gender', 'user_id', 'username']
-        missing_fields = [field for field in required_fields if field not in data]
-        
-        if missing_fields:
-            missing_fields_str = ", ".join(missing_fields)
-            logger.error(f"Отсутствуют обязательные поля для создания профиля: {missing_fields}")
-            
-            # Отправляем подробное сообщение об ошибке
-            error_message = await message.answer(
-                f"⚠️ Registration error: Missing required information: {missing_fields_str}.\n\n"
-                f"Current data: {', '.join([f'{k}={v}' for k, v in data.items() if k in required_fields and k in data])}\n\n"
-                f"Please start over with /start"
+        # Сохраняем сообщение в БД
+        with SessionLocal() as session:
+            bot_message = DBMessage(
+                user_id=message.chat.id,
+                message_id=profile_message.message_id
             )
+            session.add(bot_message)
+            session.commit()
             
-            # Сохраняем сообщение об ошибке
-            with SessionLocal() as session:
-                bot_message = DBMessage(
-                    user_id=message.chat.id,
-                    message_id=error_message.message_id
-                )
-                session.add(bot_message)
-                session.commit()
-            
-            # Сбрасываем состояние
-            await state.clear()
-            logger.info(f"Состояние сброшено из-за отсутствия полей: {missing_fields_str}")
-            return
-        
-        # Для видеосообщений сохраняем пользователя в БД
-        if file_type == 'video_note':
-            with SessionLocal() as session:
-                new_user = User(
-                    user_id=data['user_id'],
-                    username=data.get('username'),
-                    name=data['name'],
-                    age=data['age'],
-                    gender=data['gender'],
-                    video_file_id=file_id
-                )
-                session.add(new_user)
-                session.commit()
-                logger.info(f"Пользователь {data['user_id']} сохранен в БД для видеосообщения")
-        
-        # Создаем и сохраняем эмбединг для пользователя
-        try:
-            # Получаем транскрипцию из базы данных по типу медиа
-            transcription_type = 'voice' if file_type == 'voice' else 'video_note'
-            transcription_text = get_user_transcription(data['user_id'], transcription_type)
-            
-            # Если транскрипция не найдена в базе, пробуем получить из состояния (для обратной совместимости)
-            if not transcription_text:
-                logger.info(f"[ДЕБАГ ЭМБЕДИНГ] Транскрипция не найдена в базе, пробуем получить из состояния")
-                # Выводим все данные состояния для отладки
-                logger.info(f"[ДЕБАГ ЭМБЕДИНГ] Полные данные состояния: {data}")
-                logger.info(f"[ДЕБАГ ЭМБЕДИНГ] voice_transcription: '{data.get('voice_transcription')}'")
-                logger.info(f"[ДЕБАГ ЭМБЕДИНГ] video_note_transcription: '{data.get('video_note_transcription')}'")
-                
-                # Приоритет: транскрипция голоса -> транскрипция видео -> имя пользователя
-                transcription_text = data.get('voice_transcription') or \
-                                data.get('video_note_transcription')
-            
-            # Если транскрипция все равно не найдена, используем имя пользователя
-            if not transcription_text:
-                transcription_text = data.get('name', '')
-                logger.info(f"[ДЕБАГ ЭМБЕДИНГ] Транскрипция не найдена, используем имя пользователя: '{transcription_text}'")
-            else:
-                logger.info(f"[ДЕБАГ ЭМБЕДИНГ] Найдена транскрипция: '{transcription_text}'")
-            
-            embedding_type = 'voice' if file_type == 'voice' else 'video' if file_type == 'video_note' else 'profile'
-            
-            # Проверяем, что текст не пустой
-            if transcription_text and len(transcription_text.strip()) > 0:
-                logger.info(f"[ДЕБАГ ЭМБЕДИНГ] Используем текст для эмбединга: '{transcription_text}', тип: {embedding_type}")
-                
-                from utils.embeddings import get_embedding_manager
-                embedding_manager = get_embedding_manager()
-                
-                logger.info(f"[ЭМБЕДИНГ] Создание эмбединга ({embedding_type}) для пользователя {data['user_id']}. Текст: {transcription_text[:50]}...")
-                
-                # Создаем эмбединг на основе доступного текста
-                result = embedding_manager.save_user_embedding(
-                    user_id=data['user_id'],
-                    text=transcription_text,
-                    embedding_type=embedding_type
-                )
-                
-                if result:
-                    logger.info(f"[ЭМБЕДИНГ] Успешно сохранен эмбединг ({embedding_type}) при регистрации пользователя {data['user_id']}")
-                else:
-                    logger.warning(f"[ЭМБЕДИНГ] Не удалось сохранить эмбединг при регистрации пользователя {data['user_id']}")
-            else:
-                logger.warning(f"[ЭМБЕДИНГ] Отсутствует текст для создания эмбединга пользователя {data['user_id']}")
-        except Exception as e:
-            logger.error(f"[ЭМБЕДИНГ] Ошибка при создании эмбединга: {e}")
-        
-        # Отправляем сообщение об успешном создании с inline кнопками
+        # Отправляем сообщение об успешном создании профиля
         completion_message = await message.answer(
-            escape_md("""💘 *Congratulations!!* 💘
-Your profile has been successfully created. ✅ 
-Now - let's start the search and let the AI do its thing🚀 """, ignore_chars="_*"), parse_mode='MarkdownV2',
+            text=escape_md(REGISTRATION_COMPLETE, ignore_chars="*_"),
+            parse_mode='MarkdownV2',
             reply_markup=profile_completion_keyboard
         )
         
-        # Сохраняем сообщение бота в базе данных, чтобы потом его можно было удалить
+        # Сохраняем сообщение в БД
         with SessionLocal() as session:
             bot_message = DBMessage(
                 user_id=message.chat.id,
@@ -924,99 +844,95 @@ Now - let's start the search and let the AI do its thing🚀 """, ignore_chars="
             )
             session.add(bot_message)
             session.commit()
-        
-        # Отправляем статистику в группу
+            
+        # Отправляем уведомление в группу статистики
         try:
             stats = await get_users_statistics()
-            new_user_data = await state.get_data()
-            notification = (
-                "🆕 New Profile Created!\n"
-                f"Gender: {'👨' if new_user_data['gender'] == 'Male' else '👩'}\n\n"
-                f"{stats}"
-            )
+            notification = escape_md(NEW_PROFILE_NOTIFICATION.format(
+                '👨' if data['gender'] == 'Male' else '👩',
+                stats
+            ), ignore_chars="*_")
+            
             await bot.send_message(
                 chat_id=STATS_GROUP_ID,
-                message_thread_id=STATS_TOPIC_ID,  # Указываем ID топика
-                text=notification
+                message_thread_id=STATS_TOPIC_ID,
+                text=notification,
+                parse_mode='MarkdownV2'
             )
+            logger.info(f"Уведомление о новом профиле отправлено в группу {STATS_GROUP_ID}")
         except Exception as e:
-            logger.error(f"Failed to send stats to group: {e}")
-        
+            logger.error(ERROR_NOTIFICATION.format(e))
+            
         # Устанавливаем состояние редактирования профиля
         await state.set_state(UserForm.edit_profile)
+        
+    except Exception as e:
+        logger.error(f"Ошибка при завершении регистрации: {e}")
+        await message.answer(ERROR_PROFILE_CREATION)
+        await state.clear()
 
 # Обновляем обработчик редактирования профиля
 @router.callback_query(F.data == "edit_profile")
 async def edit_profile_callback(callback: types.CallbackQuery, state: FSMContext):
-    # Редактируем сообщение
-    await callback.message.edit_text(
-        "What would you like to edit?", 
-        reply_markup=edit_profile_keyboard
-    )
-    
-    # Устанавливаем состояние редактирования профиля
-    await state.set_state(UserForm.edit_profile)
+    """Обработчик кнопки редактирования профиля"""
+    try:
+        # Редактируем сообщение
+        await callback.message.edit_text(
+            EDIT_PROFILE,
+            reply_markup=edit_profile_keyboard
+        )
+        
+        # Устанавливаем состояние редактирования профиля
+        await state.set_state(UserForm.edit_profile)
+        
+        # Отвечаем на callback
+        await callback.answer()
+    except Exception as e:
+        logger.error(f"Error in edit_profile_callback: {e}")
+        await callback.answer("An error occurred. Please try again.", show_alert=True)
 
-    # Отвечаем на callback
-    await callback.answer()
-
-# Обработчик для удаления профиля
 @router.callback_query(UserForm.edit_profile, F.data == "delete_profile")
 async def delete_profile_callback(callback: types.CallbackQuery, state: FSMContext):
-    # Создаем клавиатуру для подтверждения
-    confirm_keyboard = types.InlineKeyboardMarkup(
-        inline_keyboard=[
-            [types.InlineKeyboardButton(text="Yes, delete my profile", callback_data="confirm_delete")],
-            [types.InlineKeyboardButton(text="No, keep my profile", callback_data="cancel_delete")]
-        ]
-    )
-    
-    # Редактируем сообщение
-    await callback.message.edit_text(
-        "Are you sure you want to delete your profile? This action cannot be undone.",
-        reply_markup=confirm_keyboard
-    )
-    
-    # Устанавливаем состояние подтверждения удаления
-    await state.set_state(UserForm.delete_confirmation)
-    
-    # Отвечаем на callback
-    await callback.answer()
+    """Обработчик кнопки удаления профиля"""
+    try:
+        # Создаем клавиатуру для подтверждения
+        confirm_keyboard = types.InlineKeyboardMarkup(
+            inline_keyboard=[
+                [types.InlineKeyboardButton(text="Yes, delete my profile", callback_data="confirm_delete")],
+                [types.InlineKeyboardButton(text="No, keep my profile", callback_data="cancel_delete")]
+            ]
+        )
+        
+        # Редактируем сообщение
+        await callback.message.edit_text(
+            DELETE_PROFILE_CONFIRM,
+            reply_markup=confirm_keyboard
+        )
+        
+        # Устанавливаем состояние подтверждения удаления
+        await state.set_state(UserForm.delete_confirmation)
+        
+        # Отвечаем на callback
+        await callback.answer()
+    except Exception as e:
+        logger.error(f"Error in delete_profile_callback: {e}")
+        await callback.answer("An error occurred. Please try again.", show_alert=True)
 
-# Обработчик подтверждения удаления профиля
 @router.callback_query(UserForm.delete_confirmation, F.data == "confirm_delete")
 async def confirm_delete_profile_callback(callback: types.CallbackQuery, state: FSMContext):
     """Обработчик подтверждения удаления профиля"""
-    user_id = callback.from_user.id
-    
     try:
+        user_id = callback.from_user.id
+        
         # Очищаем все сообщения бота в чате перед удалением профиля
         await clean_messages(callback.bot, callback.message.chat.id)
         
-        # 1. Удаляем просмотры профилей
-        with SessionLocal() as session:
-            session.query(ViewedProfile).filter(ViewedProfile.viewer_id == user_id).delete()
-            session.commit()
-        
-        with SessionLocal() as session:
-            session.query(ViewedProfile).filter(ViewedProfile.viewed_id == user_id).delete()
-            session.commit()
-        
-        # 2. Удаляем лайки
-        with SessionLocal() as session:
-            session.query(Like).filter(Like.liker_id == user_id).delete()
-            session.commit()
-        
-        with SessionLocal() as session:
-            session.query(Like).filter(Like.liked_id == user_id).delete()
-            session.commit()
-        
-        # 3. Удаляем сообщения пользователя
+        # Удаляем сообщения пользователя
         with SessionLocal() as session:
             session.query(DBMessage).filter(DBMessage.user_id == user_id).delete()
             session.commit()
             
-        # 3.5 Удаляем эмбединги пользователя
+        # Удаляем эмбединги пользователя
         try:
             from utils.embeddings import get_embedding_manager
             embedding_manager = get_embedding_manager()
@@ -1025,7 +941,7 @@ async def confirm_delete_profile_callback(callback: types.CallbackQuery, state: 
         except Exception as e:
             logger.error(f"[ЭМБЕДИНГ] Ошибка при удалении эмбединга: {e}")
             
-        # 3.6 Удаляем транскрипции пользователя
+        # Удаляем транскрипции пользователя
         try:
             from utils.speech_utils import delete_user_transcriptions
             result = delete_user_transcriptions(user_id)
@@ -1033,7 +949,7 @@ async def confirm_delete_profile_callback(callback: types.CallbackQuery, state: 
         except Exception as e:
             logger.error(f"[ТРАНСКРИПЦИЯ] Ошибка при удалении транскрипций: {e}")
         
-        # 4. Удаляем профиль пользователя
+        # Удаляем профиль пользователя
         with SessionLocal() as session:
             session.query(User).filter(User.user_id == user_id).delete()
             session.commit()
@@ -1041,8 +957,7 @@ async def confirm_delete_profile_callback(callback: types.CallbackQuery, state: 
         # Отправляем новое сообщение вместо редактирования
         sent_message = await callback.bot.send_message(
             callback.message.chat.id,
-            "Your profile has been successfully deleted ☑️\n"
-            "Type /start to create a new profile 🥹"
+            DELETE_PROFILE_SUCCESS
         )
         with SessionLocal() as session:
             bot_message = DBMessage(
@@ -1051,46 +966,35 @@ async def confirm_delete_profile_callback(callback: types.CallbackQuery, state: 
             )
             session.add(bot_message)
             session.commit()
+        
         # Сбрасываем состояние
         await state.clear()
         
     except Exception as e:
-        logger.error(f"Error deleting profile: {e}")
-        
-        # Отправляем новое сообщение вместо редактирования
-        sent_message = await callback.bot.send_message(
-            callback.message.chat.id,
-            "Your profile has been successfully deleted ☑️\n"
-            "Type /start to create a new profile 🥹"
-        )
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=callback.message.chat.id,
-                message_id=sent_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
-        
-        # Сбрасываем состояние в любом случае
-        await state.clear()
+        logger.error(f"Error in confirm_delete_profile_callback: {e}")
+        await callback.answer("An error occurred. Please try again.", show_alert=True)
     
     # Отвечаем на callback
     await callback.answer()
 
-# Обработчик отмены удаления профиля
 @router.callback_query(UserForm.delete_confirmation, F.data == "cancel_delete")
 async def cancel_delete_profile_callback(callback: types.CallbackQuery, state: FSMContext):
-    # Редактируем сообщение
-    await callback.message.edit_text(
-        "Profile deletion cancelled. Returning to the main menu.",
-        reply_markup=profile_completion_keyboard
-    )
-    
-    # Возвращаемся к редактированию профиля
-    await state.set_state(UserForm.edit_profile)
-    
-    # Отвечаем на callback
-    await callback.answer()
+    """Обработчик отмены удаления профиля"""
+    try:
+        # Редактируем сообщение
+        await callback.message.edit_text(
+            DELETE_PROFILE_CANCELLED,
+            reply_markup=profile_completion_keyboard
+        )
+        
+        # Возвращаемся к редактированию профиля
+        await state.set_state(UserForm.edit_profile)
+        
+        # Отвечаем на callback
+        await callback.answer()
+    except Exception as e:
+        logger.error(f"Error in cancel_delete_profile_callback: {e}")
+        await callback.answer("An error occurred. Please try again.", show_alert=True)
 
 async def send_error_message(message: types.Message, error_text: str):
     """Отправляет сообщение об ошибке, удаляет его через 2 секунды и удаляет сообщение пользователя"""
@@ -1135,7 +1039,7 @@ async def stats_command(message: types.Message):
         return
         
     stats = await get_users_statistics()
-    await message.answer(stats)
+    await message.answer(STATS_MESSAGE.format(stats))
 
 @router.my_chat_member()
 async def chat_member_update(event: types.ChatMemberUpdated):

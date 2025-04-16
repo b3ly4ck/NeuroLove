@@ -2,15 +2,15 @@ from aiogram import Router, types, F
 from db.users_db import SessionLocal, User, Message as DBMessage, ActiveMatch
 from utils.message_cleaner import clean_messages
 from aiogram.fsm.context import FSMContext
-from .default import start_command_handler, UserForm, profile_completion_keyboard, main_menu_keyboard
+from .default import start_command_handler, UserForm, profile_completion_keyboard, main_menu_keyboard, escape_md
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 import logging
+from utils.bot_responses import (
+    MENU_ACTION_MESSAGE,
+)
 
 logger = logging.getLogger(__name__)
 router = Router()
-def escape_md(text: str) -> str: # экранизация символов
-    escape_chars = '*[]()~`>#+-=|{}.!'
-    return ''.join(f'\\{char}' if char in escape_chars else char for char in text)
 heart_id = "\U0001FA77"
 async def check_user_exists(user_id: int) -> bool:
     """Проверяет, зарегистрирован ли пользователь в базе данных"""
@@ -141,9 +141,7 @@ async def check_registration(message: types.Message, state: FSMContext):
     # Если пользователь существует, показываем приветствие
     if is_registered:
         sent_message = await message.answer(
-             text = escape_md('''💘*So what are you going to do?*💘
-
-Choose the next action...😴'''),
+            text = escape_md(MENU_ACTION_MESSAGE, ignore_chars="*_"),
             reply_markup=main_menu_keyboard, parse_mode='MarkdownV2'  # Используем клавиатуру с обычными кнопками
         )
         # Сохраняем ответ бота

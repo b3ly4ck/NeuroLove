@@ -16,6 +16,9 @@ logger = logging.getLogger(__name__)
 # Константы для временных директорий
 TEMP_DIR = os.path.join(tempfile.gettempdir(), 'neuro_love_media')
 
+# Создаем директорию если её нет
+os.makedirs(TEMP_DIR, exist_ok=True)
+
 # Глобальный семафор для контроля количества одновременных транскрибаций
 TRANSCRIPTION_SEMAPHORE = Semaphore(4)  # Ограничение в 4 потока (по числу ядер процессора)
 
@@ -28,7 +31,8 @@ async def transcribe_voice_message(message: types.Message, state: FSMContext = N
         state (FSMContext, optional): Состояние пользователя. По умолчанию None.
         
     Returns:
-        str: Результат транскрибации или None в случае ошибки.
+        str или (str, bool): Результат транскрибации или (текст, флаг_короткого_сообщения) в случае успеха,
+        None в случае ошибки.
     """
     # Используем семафор для ограничения количества одновременных транскрибаций
     async with TRANSCRIPTION_SEMAPHORE:
@@ -62,6 +66,16 @@ async def transcribe_voice_message(message: types.Message, state: FSMContext = N
             logger.info(f"Транскрибация завершена: {transcription}")
             
             if transcription:
+                # Проверяем количество слов в транскрипции
+                word_count = len(transcription.split())
+                logger.info(f"Количество слов в транскрипции: {word_count}")
+                
+                if word_count < 10:
+                    # Отправляем сообщение пользователю
+                    await message.answer("You didn't say much... Tell us more!")
+                    # Возвращаем транскрипцию с флагом короткого сообщения
+                    return transcription, True
+                
                 # Сохраняем результат транскрибации в состоянии
                 if state:
                     await state.update_data(voice_transcription=transcription)
@@ -69,8 +83,11 @@ async def transcribe_voice_message(message: types.Message, state: FSMContext = N
                 # Сохраняем результат транскрибации в базе данных
                 save_user_transcription(user_id, 'voice', transcription)
                 logger.info(f"Транскрипция сохранена в БД для пользователя {user_id}")
+                
+                # Возвращаем транскрипцию с флагом достаточного сообщения
+                return transcription, False
             
-            return transcription
+            return None
             
         except Exception as e:
             logger.error(f"Ошибка при транскрибации голосового сообщения: {e}")
@@ -87,7 +104,8 @@ async def transcribe_video_note(message: types.Message, state: FSMContext = None
         state (FSMContext, optional): Состояние пользователя. По умолчанию None.
         
     Returns:
-        str: Результат транскрибации или None в случае ошибки.
+        str или (str, bool): Результат транскрибации или (текст, флаг_короткого_сообщения) в случае успеха,
+        None в случае ошибки.
     """
     # Используем семафор для ограничения количества одновременных транскрибаций
     async with TRANSCRIPTION_SEMAPHORE:
@@ -139,6 +157,16 @@ async def transcribe_video_note(message: types.Message, state: FSMContext = None
             logger.info(f"Транскрибация завершена: {transcription}")
             
             if transcription:
+                # Проверяем количество слов в транскрипции
+                word_count = len(transcription.split())
+                logger.info(f"Количество слов в транскрипции: {word_count}")
+                
+                if word_count < 10:
+                    # Отправляем сообщение пользователю
+                    await message.answer("You didn't say much... Tell us more!")
+                    # Возвращаем транскрипцию с флагом короткого сообщения
+                    return transcription, True
+                
                 # Сохраняем результат транскрибации в состоянии
                 if state:
                     await state.update_data(video_note_transcription=transcription)
@@ -146,8 +174,11 @@ async def transcribe_video_note(message: types.Message, state: FSMContext = None
                 # Сохраняем результат транскрибации в базе данных
                 save_user_transcription(user_id, 'video_note', transcription)
                 logger.info(f"Транскрипция сохранена в БД для пользователя {user_id}")
+                
+                # Возвращаем транскрипцию с флагом достаточного сообщения
+                return transcription, False
             
-            return transcription
+            return None
             
         except Exception as e:
             logger.error(f"Ошибка при транскрибации видеосообщения: {e}")

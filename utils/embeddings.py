@@ -3,7 +3,7 @@ import logging
 import numpy as np
 import pickle
 import torch
-from datetime import datetime
+from datetime import datetime, timezone
 from sentence_transformers import SentenceTransformer
 from db.users_db import SessionLocal, UserEmbedding, User
 
@@ -102,7 +102,7 @@ class EmbeddingManager:
                     existing_embedding.embedding_data = embedding_bytes
                     existing_embedding.source_text = text
                     existing_embedding.embedding_type = embedding_type
-                    existing_embedding.updated_at = datetime.utcnow()
+                    existing_embedding.updated_at = datetime.now(timezone.utc)
                 else:
                     # Создаем новую запись
                     logger.info(f"Создание нового эмбединга для пользователя {user_id}")
@@ -184,7 +184,7 @@ class EmbeddingManager:
             logger.error(f"Ошибка при получении эмбединга: {e}")
             return None, None, None
             
-    def find_similar_users(self, user_id, top_k=5, min_similarity=0.5):
+    def find_similar_users(self, user_id, top_k=5, min_similarity=0.3):
         """
         Находит пользователей с наиболее похожими эмбедингами.
         

@@ -1,6 +1,6 @@
 from aiogram import Router, types, F
 from aiogram.fsm.context import FSMContext
-from db.users_db import SessionLocal, User, Message as DBMessage, ViewedProfile, Like, ActiveUser, ActiveMatch, MatchHistory, UserRating
+from db.users_db import SessionLocal, User, Message as DBMessage, ActiveUser, ActiveMatch, MatchHistory, UserRating
 from utils.message_cleaner import clean_messages
 from handlers.shared import UserForm, profile_completion_keyboard, main_menu_keyboard, search_mode_keyboard
 from bot import TOKEN, logger
@@ -14,9 +14,42 @@ from sqlalchemy import func
 import traceback
 import datetime
 from asyncio import Semaphore
-def escape_md(text: str, ignore_chars = "*_") -> str: # экранизация символов
-    escape_chars = '*[]()~`>#+-=|{}.!_'
-    return ''.join(f'\\{char}' if (char in escape_chars and char not in ignore_chars) else char for char in text)
+from aiogram.types import Message, CallbackQuery
+from aiogram.fsm.state import State, StatesGroup
+from db.users_db import get_user, get_random_profile, get_user_by_id
+from utils.bot_responses import (
+    PROFILE_VIEW_OWN,
+    PROFILE_VIEW_ACTIONS,
+    PROFILE_VIEW_NO_MATCHES,
+    PROFILE_VIEW_NO_MORE,
+    PROFILE_VIEW_QUESTION,
+    BUTTON_SKIP,
+    BUTTON_DELETE_PROFILE,
+    BUTTON_BACK_TO_MENU,
+    BUTTON_VIEW_PROFILES,
+    BUTTON_EDIT_PROFILE,
+    BUTTON_CHAT,
+    BUTTON_END_COMMUNICATION,
+    RATING_MESSAGE,
+    RATING_MESSAGE_MATCHED,
+    ERROR_NO_USERNAME,
+    ERROR_GENERAL,
+    PROFILE_INFO,
+    COMMUNICATION_ENDED,
+    COMMUNICATION_ENDED_PARTNER,
+    COMMUNICATION_ENDED_ERROR,
+    MATCH_FOUND,
+    MATCH_FOUND_PARTNER,
+    MENU_ACTION_MESSAGE,
+    INTEREST_SEARCH_MESSAGE,
+    INTEREST_SEARCH_WAITING_MESSAGE,
+    RATING_END_INITIATOR,
+    RATING_END_PARTNER,
+    RATING_THANK_YOU
+)
+from handlers.default import escape_md
+from typing import Optional
+from datetime import datetime, timezone, timedelta
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -42,227 +75,12 @@ def create_rating_keyboard(user_id: int, rated_user_id: int) -> InlineKeyboardMa
     )
 
 # Клавиатура для действий с профилем
-profile_actions_keyboard = types.ReplyKeyboardMarkup(
-    keyboard=[
-        [types.KeyboardButton(text="Like"), types.KeyboardButton(text="Skip")],
-        [types.KeyboardButton(text="Back to Menu")]
-    ],
-    resize_keyboard=True
+profile_actions_keyboard = types.InlineKeyboardMarkup(
+    inline_keyboard=[
+        [types.InlineKeyboardButton(text="Skip", callback_data="skip_profile")],
+        [types.InlineKeyboardButton(text="Back to Menu", callback_data="back_to_menu")]
+    ]
 )
-
-async def get_matching_profiles(user_id: int, limit: int = 10):
-    """Получает список подходящих профилей для пользователя (противоположного пола)"""
-    with SessionLocal() as session:
-        # Получаем пол текущего пользователя
-        current_user = session.query(User).filter(User.user_id == user_id).first()
-        if not current_user:
-            return []
-        
-        # Определяем противоположный пол
-        target_gender = "Female" if current_user.gender == "Male" else "Male"
-        
-        # Базовый запрос - исключаем самого пользователя
-        query = session.query(User).filter(
-            User.user_id != user_id
-        )
-        
-        # Подзапрос для получения ID уже просмотренных профилей
-        viewed_subquery = session.query(ViewedProfile.viewed_id).filter(
-            ViewedProfile.viewer_id == user_id
-        ).subquery()
-        
-        query = query.filter(~User.user_id.in_(viewed_subquery))
-        
-        # Фильтр по полу
-        query = query.filter(User.gender == target_gender)
-        
-        # Получаем профили
-        matching_profiles = query.limit(limit).all()
-        
-        return matching_profiles
-
-async def mark_profile_as_viewed(viewer_id: int, viewed_id: int):
-    """Отмечает профиль как просмотренный"""
-    with SessionLocal() as session:
-        existing = session.query(ViewedProfile).filter(
-            ViewedProfile.viewer_id == viewer_id,
-            ViewedProfile.viewed_id == viewed_id
-        ).first()
-        
-        if not existing:
-            new_view = ViewedProfile(
-                viewer_id=viewer_id,
-                viewed_id=viewed_id
-            )
-            session.add(new_view)
-            session.commit()
-            return True
-        return False
-
-async def add_like(liker_id: int, liked_id: int):
-    """Добавляет лайк от одного пользователя другому и отправляет уведомление при взаимном лайке"""
-    with SessionLocal() as session:
-        # Проверяем, существует ли уже такой лайк
-        existing_like = session.query(Like).filter(
-            Like.liker_id == liker_id,
-            Like.liked_id == liked_id
-        ).first()
-        
-        if not existing_like:
-            # Создаем новый лайк
-            new_like = Like(
-                liker_id=liker_id,
-                liked_id=liked_id
-            )
-            session.add(new_like)
-            session.commit()
-            
-            # Проверяем взаимность (есть ли лайк в обратную сторону)
-            mutual_like = session.query(Like).filter(
-                Like.liker_id == liked_id,
-                Like.liked_id == liker_id
-            ).first()
-            
-            # Если лайк взаимный, отправляем уведомления обоим пользователям
-            if mutual_like:
-                # Получаем данные обоих пользователей
-                liker_user = session.query(User).filter(User.user_id == liker_id).first()
-                liked_user = session.query(User).filter(User.user_id == liked_id).first()
-                
-                if liker_user and liked_user:
-                    # Формируем кликабельные ссылки на профили
-                    liker_link = f"[{liker_user.name}](tg://user?id={liker_id})"
-                    liked_link = f"[{liked_user.name}](tg://user?id={liked_id})"
-                    
-                    # Отправляем уведомление лайкеру
-                    from aiogram import Bot
-                    bot = Bot(token=TOKEN)
-                    
-                    try:
-                        # Переменные для хранения ID сообщений с видео
-                        liked_video_message_id = None
-                        liker_video_message_id = None
-                        
-                        # Удаляем все существующие видеосообщения у пользователя, который ставит лайк вторым
-                        # Это нужно, чтобы избежать наслоения видеосообщений
-                        with SessionLocal() as clean_session:
-                            # Получаем все сообщения пользователя
-                            liker_messages = clean_session.query(DBMessage).filter(
-                                DBMessage.user_id == liker_id
-                            ).all()
-                            
-                            # Пытаемся удалить каждое сообщение
-                            for msg in liker_messages:
-                                try:
-                                    await bot.delete_message(liker_id, msg.message_id)
-                                    logger.info(f"Удалено сообщение {msg.message_id} у пользователя {liker_id}")
-                                    clean_session.delete(msg)
-                                except Exception as e:
-                                    logger.error(f"Ошибка при удалении сообщения {msg.message_id}: {str(e)}")
-                            
-                            clean_session.commit()
-                        
-                        # Отправляем видеосообщение лайкеру (видео лайкнутого пользователя)
-                        if liked_user.video_file_id:
-                            liked_video_message = await bot.send_video_note(
-                                liker_id,
-                                liked_user.video_file_id
-                            )
-                            liked_video_message_id = liked_video_message.message_id
-                            
-                            # Сохраняем сообщение с видео в БД
-                            liked_video_db = DBMessage(
-                                user_id=liker_id,
-                                message_id=liked_video_message_id
-                            )
-                            session.add(liked_video_db)
-                            session.commit()
-                        
-                        # Отправляем видеосообщение лайкнутому пользователю (видео лайкера)
-                        if liker_user.video_file_id:
-                            liker_video_message = await bot.send_video_note(
-                                liked_id,
-                                liker_user.video_file_id
-                            )
-                            liker_video_message_id = liker_video_message.message_id
-                            
-                            # Сохраняем сообщение с видео в БД
-                            liker_video_db = DBMessage(
-                                user_id=liked_id,
-                                message_id=liker_video_message_id
-                            )
-                            session.add(liker_video_db)
-                            session.commit()
-                        
-                        # Создаем клавиатуру с кнопкой для начала чата
-                        liker_chat_keyboard = InlineKeyboardMarkup(
-                            inline_keyboard=[
-                                [InlineKeyboardButton(
-                                    text=f"Chat with {liked_user.name}",
-                                    url=f"tg://user?id={liked_id}"
-                                )]
-                            ]
-                        )
-                        
-                        liked_chat_keyboard = InlineKeyboardMarkup(
-                            inline_keyboard=[
-                                [InlineKeyboardButton(
-                                    text=f"Chat with {liker_user.name}",
-                                    url=f"tg://user?id={liker_id}"
-                                )]
-                            ]
-                        )
-                        
-                        # Отправляем уведомление лайкеру о взаимном лайке с кнопкой для начала чата
-                        liker_message = await bot.send_message(
-                            liker_id,
-                            f"🎉 It's a match! You and {liked_link} liked each other!",
-                            parse_mode="Markdown",
-                            reply_markup=liker_chat_keyboard
-                        )
-                        
-                        # Сохраняем сообщение в БД
-                        liker_message_db = DBMessage(
-                            user_id=liker_id,
-                            message_id=liker_message.message_id
-                        )
-                        session.add(liker_message_db)
-                        
-                        # Отправляем уведомление лайкнутому пользователю о взаимном лайке с кнопкой для начала чата
-                        liked_message = await bot.send_message(
-                            liked_id,
-                            f"🎉 It's a match! You and {liker_link} liked each other!",
-                            parse_mode="Markdown",
-                            reply_markup=liked_chat_keyboard
-                        )
-                        
-                        # Сохраняем сообщение в БД
-                        liked_message_db = DBMessage(
-                            user_id=liked_id,
-                            message_id=liked_message.message_id
-                        )
-                        session.add(liked_message_db)
-                        session.commit()
-                        
-                        logger.info(f"Отправлены уведомления о взаимном лайке между {liker_id} и {liked_id}")
-                        
-                        # Запускаем асинхронную задачу для удаления сообщений через 30 секунд
-                        # Это даст пользователям время нажать на кнопку чата
-                        asyncio.create_task(delete_match_notification_after_delay(
-                            bot, 
-                            liker_id, liker_message.message_id, liked_video_message_id,
-                            liked_id, liked_message.message_id, liker_video_message_id,
-                            30
-                        ))
-                        
-                    except Exception as e:
-                        logger.error(f"Ошибка при отправке уведомления о взаимном лайке: {e}")
-                    finally:
-                        await bot.session.close()
-            
-            return bool(mutual_like)  # Возвращаем True, если лайк взаимный
-        
-        return False  # Если лайк уже существовал
 
 async def delete_match_notification_after_delay(
     bot, 
@@ -342,264 +160,6 @@ async def delete_match_notification_after_delay(
     except Exception as e:
         logger.error(f"Ошибка в функции удаления уведомлений о взаимном лайке: {e}")
 
-@router.callback_query(F.data == "meet_people")
-async def view_profiles_callback(callback: types.CallbackQuery, state: FSMContext):
-    """Обработчик просмотра профилей через inline-кнопку"""
-    # Удаляем сообщение с кнопками
-    try:
-        await callback.message.delete()
-        logger.info(f"Удалено сообщение с кнопками: {callback.message.message_id}")
-        
-        # Получаем данные состояния
-        data = await state.get_data()
-        logger.info(f"Данные состояния пользователя при 'Meet New People': {data}")
-        
-        # Если есть ID видеосообщения бота, удаляем его
-        if 'video_message_id' in data:
-            video_message_id = data['video_message_id']
-            logger.info(f"Найден ID видеосообщения бота в состоянии: {video_message_id}")
-            
-            try:
-                await callback.bot.delete_message(
-                    callback.message.chat.id,
-                    video_message_id
-                )
-                logger.info(f"Удалено видеосообщение бота: {video_message_id}")
-                
-                # Удаляем запись из БД
-                with SessionLocal() as session:
-                    session.query(DBMessage).filter(
-                        DBMessage.user_id == callback.message.chat.id,
-                        DBMessage.message_id == video_message_id
-                    ).delete()
-                    session.commit()
-                    logger.info(f"Удалена запись о видеосообщении из БД: {video_message_id}")
-            except Exception as e:
-                logger.error(f"Ошибка при удалении видеосообщения бота: {e}")
-    except Exception as e:
-        logger.error(f"Ошибка при удалении сообщения с кнопками: {e}")
-    
-    # Получаем профили для просмотра
-    profiles = await get_matching_profiles(callback.from_user.id)
-    
-    if not profiles:
-        # Если нет подходящих профилей, отправляем сообщение
-        no_profiles_message = await callback.bot.send_message(
-            callback.message.chat.id,
-            "No matching profiles found. Please try again later.",
-            reply_markup=main_menu_keyboard
-        )
-        
-        # Сохраняем сообщение бота
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=callback.message.chat.id,
-                message_id=no_profiles_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
-        
-        # Устанавливаем состояние редактирования профиля
-        await state.set_state(UserForm.edit_profile)
-    else:
-        # Берем первый профиль из списка
-        profile = profiles[0]
-        
-        # Сохраняем ID текущего профиля в состоянии
-        await state.update_data(current_profile_id=profile.user_id)
-        
-        # Отмечаем профиль как просмотренный
-        await mark_profile_as_viewed(callback.from_user.id, profile.user_id)
-        
-        # Отправляем только видеосообщение без текстовой информации о профиле
-        if profile.video_file_id:
-            video_message = await callback.bot.send_video_note(
-                callback.message.chat.id,
-                profile.video_file_id
-            )
-            
-            # Сохраняем сообщение с видео
-            with SessionLocal() as session:
-                bot_message = DBMessage(
-                    user_id=callback.message.chat.id,
-                    message_id=video_message.message_id
-                )
-                session.add(bot_message)
-                session.commit()
-            
-            # Сохраняем ID видеосообщения в состоянии
-            await state.update_data(video_message_id=video_message.message_id)
-        
-        # Создаем клавиатуру для действий с профилем
-        profile_actions_keyboard = types.InlineKeyboardMarkup(
-            inline_keyboard=[
-                [
-                    types.InlineKeyboardButton(text="Like", callback_data="like_profile"),
-                    types.InlineKeyboardButton(text="Skip", callback_data="skip_profile")
-                ],
-                [types.InlineKeyboardButton(text="Back to Menu", callback_data="back_to_menu")]
-            ]
-        )
-        
-        # Отправляем сообщение с кнопками действий
-        action_message = await callback.bot.send_message(
-            callback.message.chat.id,
-            "What do you think?",
-            reply_markup=profile_actions_keyboard
-        )
-        
-        # Сохраняем сообщение с кнопками
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=callback.message.chat.id,
-                message_id=action_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
-
-@router.callback_query(F.data.in_(["like_profile", "skip_profile"]))
-async def profile_action_callback(callback: types.CallbackQuery, state: FSMContext):
-    """Обработчик действий с профилем (лайк/скип)"""
-    # Получаем данные из состояния
-    data = await state.get_data()
-    current_profile_id = data.get("current_profile_id")
-    
-    # Переменная для отслеживания взаимного лайка
-    is_mutual = False
-    
-    # Если это лайк, сохраняем его
-    if callback.data == "like_profile":
-        is_mutual = await add_like(callback.from_user.id, current_profile_id)
-        if is_mutual:
-            await callback.answer("It's a match! You both liked each other! 💕")
-        else:
-            await callback.answer("You liked this profile!")
-    else:
-        await callback.answer("You skipped this profile")
-    
-    # Сначала удаляем текущее сообщение с инструкцией и кнопками
-    try:
-        await callback.message.delete()
-        logger.info(f"Удалено сообщение с инструкцией и кнопками: {callback.message.message_id}")
-        
-        # Удаляем запись из базы данных
-        with SessionLocal() as session:
-            session.query(DBMessage).filter(
-                DBMessage.user_id == callback.message.chat.id,
-                DBMessage.message_id == callback.message.message_id
-            ).delete()
-            session.commit()
-    except Exception as e:
-        logger.error(f"Ошибка при удалении сообщения с инструкцией: {e}")
-    
-    # Очищаем остальные сообщения только если это не взаимный лайк
-    if not is_mutual:
-        await clean_messages(callback.bot, callback.message.chat.id, None)
-        
-        # Получаем следующий профиль
-        profiles = await get_matching_profiles(callback.from_user.id)
-        
-        if not profiles:
-            # Если профилей больше нет, отправляем сообщение и возвращаем основную клавиатуру
-            sent_message = await callback.bot.send_message(
-                callback.message.chat.id,
-                "No more profiles to view today. Come back tomorrow!",
-                reply_markup=main_menu_keyboard  # Возвращаем основную клавиатуру
-            )
-            
-            # Сохраняем сообщение бота
-            with SessionLocal() as session:
-                bot_message = DBMessage(
-                    user_id=callback.message.chat.id,
-                    message_id=sent_message.message_id
-                )
-                session.add(bot_message)
-                session.commit()
-            
-            # Устанавливаем состояние редактирования профиля
-            await state.set_state(UserForm.edit_profile)
-        else:
-            # Берем первый профиль из списка
-            profile = profiles[0]
-            
-            # Сохраняем ID текущего профиля в состоянии
-            await state.update_data(current_profile_id=profile.user_id)
-            
-            # Отмечаем профиль как просмотренный
-            await mark_profile_as_viewed(callback.from_user.id, profile.user_id)
-            
-            # Отправляем только видеосообщение без текстовой информации о профиле
-            if profile.video_file_id:
-                video_message = await callback.bot.send_video_note(
-                    callback.message.chat.id,
-                    profile.video_file_id
-                )
-                
-                # Сохраняем сообщение с видео
-                with SessionLocal() as session:
-                    bot_message = DBMessage(
-                        user_id=callback.message.chat.id,
-                        message_id=video_message.message_id
-                    )
-                    session.add(bot_message)
-                    session.commit()
-                
-                # Сохраняем ID видеосообщения в состоянии
-                await state.update_data(video_message_id=video_message.message_id)
-            
-            # Создаем клавиатуру для действий с профилем
-            profile_actions_keyboard = types.InlineKeyboardMarkup(
-                inline_keyboard=[
-                    [
-                        types.InlineKeyboardButton(text="Like", callback_data="like_profile"),
-                        types.InlineKeyboardButton(text="Skip", callback_data="skip_profile")
-                    ],
-                    [types.InlineKeyboardButton(text="Back to Menu", callback_data="back_to_menu")]
-                ]
-            )
-            
-            # Отправляем сообщение с кнопками действий
-            action_message = await callback.bot.send_message(
-                callback.message.chat.id,
-                "What do you think?",
-                reply_markup=profile_actions_keyboard
-            )
-            
-            # Сохраняем сообщение с кнопками
-            with SessionLocal() as session:
-                bot_message = DBMessage(
-                    user_id=callback.message.chat.id,
-                    message_id=action_message.message_id
-                )
-                session.add(bot_message)
-                session.commit()
-    else:
-        # Если это взаимный лайк, переходим в главное меню после задержки
-        # Это даст пользователю время увидеть уведомление о взаимном лайке
-        # и нажать на кнопку чата
-        
-        # Удаляем видеосообщение текущего профиля, чтобы оно не мешало
-        if 'video_message_id' in data:
-            try:
-                video_message_id = data['video_message_id']
-                await callback.bot.delete_message(
-                    callback.message.chat.id,
-                    video_message_id
-                )
-                logger.info(f"Удалено видеосообщение текущего профиля: {video_message_id}")
-                
-                # Удаляем запись из БД
-                with SessionLocal() as session:
-                    session.query(DBMessage).filter(
-                        DBMessage.user_id == callback.message.chat.id,
-                        DBMessage.message_id == video_message_id
-                    ).delete()
-                    session.commit()
-            except Exception as e:
-                logger.error(f"Ошибка при удалении видеосообщения текущего профиля: {e}")
-        
-        # Устанавливаем состояние редактирования профиля
-        await state.set_state(UserForm.edit_profile)
 
 @router.callback_query(F.data == "back_to_menu")
 async def back_to_menu_callback(callback: types.CallbackQuery, state: FSMContext):
@@ -616,10 +176,9 @@ async def back_to_menu_callback(callback: types.CallbackQuery, state: FSMContext
     # Отправляем новое сообщение с меню и возвращаем клавиатуру
     sent_message = await callback.bot.send_message(
         callback.message.chat.id,
-        text = escape_md('''💘*So what are you going to do?*💘
-
-Choose the next action...😴''',  ignore_chars="*_"),
-        reply_markup=main_menu_keyboard, parse_mode='MarkdownV2'
+        text=escape_md(MENU_ACTION_MESSAGE, ignore_chars="*_"),
+        reply_markup=main_menu_keyboard,
+        parse_mode='MarkdownV2'
     )
     
     # Сохраняем сообщение бота
@@ -639,25 +198,15 @@ Choose the next action...😴''',  ignore_chars="*_"),
 
 @router.message(UserForm.viewing_profiles, F.text == "Back to Menu")
 async def back_to_menu_handler(message: types.Message, state: FSMContext):
-    """Обработчик возврата в меню через обычную кнопку"""
+    """Обработчик текстовой команды возврата в меню"""
     # Очищаем старые сообщения
     await clean_messages(message.bot, message.chat.id, message.message_id)
     
-    # Сохраняем сообщение пользователя
-    with SessionLocal() as session:
-        new_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=message.message_id
-        )
-        session.add(new_message)
-        session.commit()
-    
     # Отправляем новое сообщение с меню
     sent_message = await message.answer(
-        text = escape_md('''💘*So what are you going to do?*💘
-
-Choose the next action...😴''', ignore_chars="*_"),
-        reply_markup=main_menu_keyboard, parse_mode='MarkdownV2'
+        text=escape_md(MENU_ACTION_MESSAGE, ignore_chars="*_"),
+        reply_markup=main_menu_keyboard,
+        parse_mode='MarkdownV2'
     )
     
     # Сохраняем сообщение бота
@@ -672,95 +221,6 @@ Choose the next action...😴''', ignore_chars="*_"),
     # Устанавливаем состояние редактирования профиля
     await state.set_state(UserForm.edit_profile)
 
-@router.message(UserForm.edit_profile, F.text == "Meet New People")
-async def view_profiles_handler(message: types.Message, state: FSMContext):
-    """Обработчик просмотра профилей через обычную кнопку"""
-    # Очищаем старые сообщения
-    await clean_messages(message.bot, message.chat.id, message.message_id)
-    
-    # Сохраняем сообщение пользователя
-    with SessionLocal() as session:
-        new_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=message.message_id
-        )
-        session.add(new_message)
-        session.commit()
-    
-    # Получаем профили для просмотра
-    profiles = await get_matching_profiles(message.from_user.id)
-    
-    if not profiles:
-        # Если профилей нет, отправляем сообщение и возвращаем основную клавиатуру
-        sent_message = await message.answer(
-            "No more profiles to view today. Come back tomorrow!",
-            reply_markup=main_menu_keyboard  # Возвращаем основную клавиатуру
-        )
-        
-        # Сохраняем сообщение бота
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=sent_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
-    else:
-        # Берем первый профиль из списка
-        profile = profiles[0]
-        
-        # Сохраняем ID текущего профиля в состоянии
-        await state.update_data(current_profile_id=profile.user_id)
-        
-        # Отмечаем профиль как просмотренный
-        await mark_profile_as_viewed(message.from_user.id, profile.user_id)
-        
-        # Создаем клавиатуру для скрытия кнопок (пустая клавиатура)
-        remove_keyboard = types.ReplyKeyboardRemove()
-        
-        # Отправляем только видеосообщение без текстовой информации о профиле
-        if profile.video_file_id:
-            video_message = await message.answer_video_note(
-                profile.video_file_id
-            )
-            
-            # Сохраняем сообщение с видео
-            with SessionLocal() as session:
-                bot_message = DBMessage(
-                    user_id=message.chat.id,
-                    message_id=video_message.message_id
-                )
-                session.add(bot_message)
-                session.commit()
-        
-        # Создаем клавиатуру для действий с профилем (inline кнопки)
-        profile_actions_keyboard = types.InlineKeyboardMarkup(
-            inline_keyboard=[
-                [
-                    types.InlineKeyboardButton(text="Like", callback_data="like_profile"),
-                    types.InlineKeyboardButton(text="Skip", callback_data="skip_profile")
-                ],
-                [types.InlineKeyboardButton(text="Back to Menu", callback_data="back_to_menu")]
-            ]
-        )
-        
-        # Отправляем сообщение с кнопками действий
-        action_message = await message.answer(
-            "What do you think?",
-            reply_markup=profile_actions_keyboard
-        )
-        
-        # Сохраняем сообщение с кнопками
-        with SessionLocal() as session:
-            bot_message = DBMessage(
-                user_id=message.chat.id,
-                message_id=action_message.message_id
-            )
-            session.add(bot_message)
-            session.commit()
-        
-        # Устанавливаем состояние просмотра профилей
-        await state.set_state(UserForm.viewing_profiles)
 
 @router.message(UserForm.edit_profile, F.text == "View My Profile")
 async def view_own_profile(message: types.Message, state: FSMContext):
@@ -828,9 +288,7 @@ async def view_own_profile(message: types.Message, state: FSMContext):
         
         # Отправляем информацию о профиле
         profile_info_message = await message.answer(
-            escape_md(f"""💘 *Your Profile:* 💘
-🗣Name: {user.name}
-👩‍❤️‍👨Gender: {user.gender}""", ignore_chars="*_"),
+            escape_md(PROFILE_VIEW_OWN.format(user.name, user.gender), ignore_chars="*_"),
             reply_markup=profile_actions_keyboard, parse_mode="MarkdownV2"
         )
         
@@ -902,25 +360,7 @@ async def confirm_delete_profile_handler(message: types.Message, state: FSMConte
             session.add(new_message)
             session.commit()
         
-        # 1. Удаляем просмотры профилей
-        with SessionLocal() as session:
-            session.query(ViewedProfile).filter(ViewedProfile.viewer_id == user_id).delete()
-            session.commit()
-        
-        with SessionLocal() as session:
-            session.query(ViewedProfile).filter(ViewedProfile.viewed_id == user_id).delete()
-            session.commit()
-        
-        # 2. Удаляем лайки
-        with SessionLocal() as session:
-            session.query(Like).filter(Like.liker_id == user_id).delete()
-            session.commit()
-        
-        with SessionLocal() as session:
-            session.query(Like).filter(Like.liked_id == user_id).delete()
-            session.commit()
-        
-        # 3. Удаляем сообщения пользователя
+        # 2. Удаляем сообщения пользователя
         with SessionLocal() as session:
             session.query(DBMessage).filter(DBMessage.user_id == user_id).delete()
             session.commit()
@@ -1141,15 +581,6 @@ async def view_own_profile_callback(callback: types.CallbackQuery, state: FSMCon
 @router.message(UserForm.edit_profile, F.text == "Match by Interests")
 async def find_match_by_interests_handler(message: types.Message, state: FSMContext):
     """Обработчик кнопки поиска матча по интересам"""
-    # Сохраняем сообщение пользователя "Match by Interests" в базу данных
-    with SessionLocal() as session:
-        user_message = DBMessage(
-            user_id=message.chat.id,
-            message_id=message.message_id
-        )
-        session.add(user_message)
-        session.commit()
-
     # Очищаем старые сообщения
     await clean_messages(message.bot, message.chat.id, message.message_id)
     
@@ -1173,16 +604,10 @@ async def find_match_by_interests_handler(message: types.Message, state: FSMCont
     
     # Отправляем сообщение о начале поиска
     search_message = await message.answer(
-        text="💘 Interest-Based Search Mode Activated! 💘\n\n"
-        "Our AI is analyzing your voice patterns to find your intellectual soulmate! \n\n"
-        "The neural network is comparing your unique interests with other active users right now...\n\n"
-        "It may take some time ⏰...\n\n"
-        "Did you know?\n"
-        " • Voice-based matching has a 3x higher compatibility rate\n"
-        " • Users who express their interests clearly find deeper connections\n"
-        " • 92 % of our successful couples share similar neural patterns\n",
-        reply_markup=search_mode_keyboard
-)
+        text=escape_md(INTEREST_SEARCH_MESSAGE, ignore_chars="*_"),
+        reply_markup=search_mode_keyboard,
+        parse_mode='MarkdownV2'
+    )
     
     # Сохраняем сообщение о поиске
     with SessionLocal() as session:
@@ -1206,14 +631,8 @@ async def find_match_by_interests_handler(message: types.Message, state: FSMCont
         
         # Если матч не найден, отправляем сообщение об ожидании
         waiting_message = await message.answer(
-            text="""💘 *Interest-Based Search Mode Activated!* 💘
-Our AI is analyzing your voice patterns to find your intellectual soulmate! 💘
-The neural network is comparing your unique interests with other active users right now...
-It may take some time ⏰...
-Did you know?
-• Voice-based matching has a 3x higher compatibility rate
-• Users who express their interests clearly find deeper connections
-• 92 % of our successful couples share similar neural patterns""", parse_mode='MarkdownV2',
+            text=escape_md(INTEREST_SEARCH_WAITING_MESSAGE, ignore_chars="*_"),
+            parse_mode='MarkdownV2',
             reply_markup=cancel_search_keyboard
         )
         
@@ -1225,19 +644,6 @@ Did you know?
             )
             session.add(bot_message)
             session.commit()
-        
-        # Удаляем сообщение о поиске
-        try:
-            await message.bot.delete_message(message.chat.id, search_message.message_id)
-            # Удаляем запись из БД
-            with SessionLocal() as session:
-                session.query(DBMessage).filter(
-                    DBMessage.user_id == message.chat.id,
-                    DBMessage.message_id == search_message.message_id
-                ).delete()
-                session.commit()
-        except Exception as e:
-            logger.error(f"Ошибка при удалении сообщения о поиске: {e}")
     else:
         # Если матч найден, создаем его
         match_created = await create_instant_match(message.from_user.id, matched_id)
@@ -1261,7 +667,6 @@ Did you know?
             # Деактивируем режим поиска
             await deactivate_search_mode(message.from_user.id)
 
-# Заменяем обработчик текстового сообщения на обработчик callback_query
 @router.callback_query(F.data == "cancel_search")
 async def cancel_search_callback(callback: types.CallbackQuery, state: FSMContext):
     """Обработчик кнопки отмены поиска"""
@@ -1273,10 +678,9 @@ async def cancel_search_callback(callback: types.CallbackQuery, state: FSMContex
     
     # Отправляем сообщение о возврате в главное меню
     menu_message = await callback.message.answer(
-        text = escape_md('''💘*So what are you going to do?*💘
-
-Choose the next action...😴'''),
-        reply_markup=main_menu_keyboard, parse_mode='MarkdownV2'
+        text=escape_md(MENU_ACTION_MESSAGE, ignore_chars="*_"),
+        reply_markup=main_menu_keyboard,
+        parse_mode='MarkdownV2'
     )
     
     # Сохраняем сообщение
@@ -1290,6 +694,34 @@ Choose the next action...😴'''),
     
     # Отвечаем на callback
     await callback.answer()
+    
+    # Возвращаемся в состояние редактирования профиля
+    await state.set_state(UserForm.edit_profile)
+
+@router.message(F.text == "✨ Cancel Search")
+async def cancel_search_text_handler(message: types.Message, state: FSMContext):
+    """Обработчик текстовой кнопки отмены поиска"""
+    # Деактивируем режим поиска
+    await deactivate_search_mode(message.from_user.id)
+    
+    # Очищаем старые сообщения
+    await clean_messages(message.bot, message.chat.id, message.message_id)
+    
+    # Отправляем сообщение о возврате в главное меню
+    menu_message = await message.answer(
+        text=escape_md(MENU_ACTION_MESSAGE, ignore_chars="*_"),
+        reply_markup=main_menu_keyboard,
+        parse_mode='MarkdownV2'
+    )
+    
+    # Сохраняем сообщение
+    with SessionLocal() as session:
+        bot_message = DBMessage(
+            user_id=message.chat.id,
+            message_id=menu_message.message_id
+        )
+        session.add(bot_message)
+        session.commit()
     
     # Возвращаемся в состояние редактирования профиля
     await state.set_state(UserForm.edit_profile)
@@ -1311,7 +743,7 @@ async def activate_search_mode(user_id: int, search_type: str = "random") -> boo
                 # Обновляем существующую запись
                 active_user.is_searching = True
                 active_user.search_type = search_type
-                active_user.activated_at = datetime.datetime.utcnow()
+                active_user.activated_at = datetime.now(timezone.utc)
             else:
                 # Создаем новую запись
                 active_user = ActiveUser(
@@ -1378,7 +810,7 @@ async def find_instant_match(user_id: int, search_type: str = "random") -> int:
             target_gender = "Female" if current_user.gender == "Male" else "Male"
             
             # Время 90 секунд назад
-            ninety_secs_ago = datetime.datetime.utcnow() - datetime.timedelta(seconds=90)
+            ninety_secs_ago = datetime.now(timezone.utc) - timedelta(seconds=90)
             
             # Получаем ID пользователей с недавними матчами
             recent_matches_ids = []
@@ -1433,164 +865,114 @@ async def find_instant_match(user_id: int, search_type: str = "random") -> int:
             traceback.print_exc()
             return None
 
-async def match_by_interests(user_id: int) -> int:
-    """
-    Ищет матч для пользователя на основе схожести интересов и рейтинга.
-    Приоритет отдается пользователям с близким рейтингом (±1) и схожими интересами.
-    Если таких нет, ищем среди всех пользователей с схожими интересами.
-    
-    Args:
-        user_id (int): ID пользователя, для которого ищем матч
-        
-    Returns:
-        int: ID найденного матча или None, если матч не найден
-    """
-    logger.info(f"Поиск матча по интересам для пользователя {user_id}")
-    
+async def match_by_interests(user_id: int) -> Optional[int]:
+    """Find a match for user based on interest similarity and rating"""
     try:
-        # Проверяем, есть ли у пользователя активный матч
         with SessionLocal() as session:
+            # Get current user
+            current_user = session.query(User).filter(User.user_id == user_id).first()
+            if not current_user:
+                logger.error(f"User {user_id} not found")
+                return None
+                
+            # Check if user already has active match
             active_match = session.query(ActiveMatch).filter(
                 ((ActiveMatch.user1_id == user_id) | (ActiveMatch.user2_id == user_id)),
                 ActiveMatch.ended_at.is_(None)
             ).first()
             
             if active_match:
-                logger.info(f"Пользователь {user_id} уже имеет активный матч")
+                logger.info(f"User {user_id} already has active match")
                 return None
             
-            # Получаем данные текущего пользователя
-            current_user = session.query(User).filter(User.user_id == user_id).first()
-            if not current_user:
-                logger.error(f"Пользователь {user_id} не найден при поиске матча по интересам")
-                return None
+            # Get recent matches for this user (within last 90 seconds)
+            ninety_secs_ago = datetime.now(timezone.utc) - timedelta(seconds=90)
+            recent_matches = session.query(MatchHistory).filter(
+                ((MatchHistory.user1_id == user_id) | (MatchHistory.user2_id == user_id)),
+                MatchHistory.matched_at > ninety_secs_ago
+            ).all()
             
-            # Определяем противоположный пол
-            target_gender = "Female" if current_user.gender == "Male" else "Male"
-            
-            # Получаем рейтинг текущего пользователя
-            current_user_rating = await get_user_rating(user_id)
-            logger.info(f"Рейтинг пользователя {user_id}: {current_user_rating}")
-            
-            # Время 90 секунд назад (для фильтрации недавних матчей)
-            ninety_secs_ago = datetime.datetime.utcnow() - datetime.timedelta(seconds=90)
-            
-            # Получаем ID пользователей с недавними матчами
+            # Get IDs of users that current user has matched with
             recent_matches_ids = []
-            
-            # Получаем записи где пользователь был user1_id
-            recent_matches_as_user1 = session.query(MatchHistory).filter(
-                MatchHistory.user1_id == user_id,
-                MatchHistory.ended_at > ninety_secs_ago
-            ).all()
-            
-            # Получаем записи где пользователь был user2_id
-            recent_matches_as_user2 = session.query(MatchHistory).filter(
-                MatchHistory.user2_id == user_id,
-                MatchHistory.ended_at > ninety_secs_ago
-            ).all()
-            
-            # Собираем ID других пользователей из полученных записей
-            for match in recent_matches_as_user1:
-                recent_matches_ids.append(match.user2_id)
-                
-            for match in recent_matches_as_user2:
-                recent_matches_ids.append(match.user1_id)
-        
-        # Получаем активных пользователей противоположного пола, ищущих по интересам
-        # Сортируем по времени активации (сначала те, кто дольше в поиске)
-        with SessionLocal() as session:
-            query = session.query(ActiveUser, User).join(
-                User, ActiveUser.user_id == User.user_id
+            for match in recent_matches:
+                if match.user1_id == user_id:
+                    recent_matches_ids.append(match.user2_id)
+                else:
+                    recent_matches_ids.append(match.user1_id)
+                    
+            # Get all active users looking for match
+            active_users_query = session.query(User).join(
+                ActiveUser, ActiveUser.user_id == User.user_id
             ).filter(
-                ActiveUser.user_id != user_id,  # Исключаем самого пользователя
-                ActiveUser.is_searching == True,  # Только в активном поиске
-                ActiveUser.search_type == "interests",  # Только с типом поиска "интересы"
-                User.gender == target_gender  # Только противоположный пол
-            ).order_by(ActiveUser.activated_at.asc())  # Сортировка по времени активации
+                ActiveUser.is_searching == True,
+                User.user_id != user_id
+            )
             
-            # Исключаем недавние матчи
             if recent_matches_ids:
-                query = query.filter(~ActiveUser.user_id.in_(recent_matches_ids))
-                
-            # Получаем результаты запроса
-            active_users = query.all()
+                active_users_query = active_users_query.filter(~User.user_id.in_(recent_matches_ids))
+            
+            active_users = active_users_query.all()
             
             if not active_users:
-                logger.info(f"Нет активных пользователей для матча по интересам с {user_id}")
+                logger.info(f"No active users found for {user_id}")
                 return None
                 
-            # Получаем список ID активных пользователей
-            active_user_ids = [u[0].user_id for u in active_users]
-            logger.info(f"Найдено {len(active_user_ids)} активных пользователей для поиска по интересам")
+            # Get user ratings
+            ratings = {}
+            for user in active_users:
+                avg_rating = session.query(func.avg(UserRating.rating)).filter(
+                    UserRating.user_id == user.user_id  # Используем user_id вместо rated_user_id
+                ).scalar() or 5.0
+                ratings[user.user_id] = avg_rating
+                
+            # Filter users by gender and rating
+            filtered_users = []
+            target_gender = "Female" if current_user.gender == "Male" else "Male"
             
-            # Если нет активных пользователей, прекращаем поиск
-            if not active_user_ids:
+            for user in active_users:
+                if (
+                    user.gender == target_gender and
+                    ratings.get(user.user_id, 5.0) >= 3.0  # Minimum rating threshold
+                ):
+                    filtered_users.append(user)
+                    
+            if not filtered_users:
+                logger.info(f"No matching users found for {user_id} after filtering")
                 return None
-        
-        # Получаем эмбединг-менеджер
-        from utils.embeddings import get_embedding_manager
-        embedding_manager = get_embedding_manager()
-        
-        # Ищем похожих пользователей по эмбедингам
-        similar_users = embedding_manager.find_similar_users(user_id, top_k=20, min_similarity=0.4)
-        logger.info(f"Найдено {len(similar_users)} похожих пользователей по эмбедингам")
-        
-        # Если нет похожих пользователей, прекращаем поиск
-        if not similar_users:
-            logger.info(f"Нет похожих пользователей по интересам для {user_id}")
-            return None
-        
-        # Создаем словарь похожих пользователей для быстрого доступа: {user_id: score}
-        similar_user_dict = {uid: score for uid, score in similar_users}
-        
-        # Создаем два списка потенциальных матчей: с близким рейтингом и с любым рейтингом
-        close_rating_matches = []
-        all_rating_matches = []
-        
-        # Фильтруем активных пользователей, оставляя только тех, кто есть в списке похожих
-        for active_user, user_obj in active_users:
-            if active_user.user_id in similar_user_dict:
-                # Получаем рейтинг пользователя
-                user_rating = await get_user_rating(active_user.user_id)
-                # Получаем коэффициент сходства
-                similarity_score = similar_user_dict[active_user.user_id]
                 
-                logger.info(f"Пользователь {active_user.user_id} имеет рейтинг {user_rating}, сходство интересов: {similarity_score:.2f}")
-                
-                # Создаем запись для потенциального матча
-                match_entry = (active_user.user_id, similarity_score, active_user.activated_at)
-                
-                # Проверяем, близок ли рейтинг к рейтингу текущего пользователя (±1)
-                if abs(current_user_rating - user_rating) <= 1.0:
-                    close_rating_matches.append(match_entry)
-                    logger.info(f"Пользователь {active_user.user_id} подходит по рейтингу и интересам")
-                
-                # В любом случае добавляем в список всех потенциальных матчей
-                all_rating_matches.append(match_entry)
-        
-        # Выбираем список для поиска матча: сначала проверяем пользователей с близким рейтингом
-        potential_matches = close_rating_matches if close_rating_matches else all_rating_matches
-        
-        # Если нет потенциальных матчей, прекращаем поиск
-        if not potential_matches:
-            logger.info(f"Нет потенциальных матчей для пользователя {user_id}")
-            return None
+            # Find similar users based on interests
+            from utils.embeddings import get_embedding_manager
+            embedding_manager = get_embedding_manager()
+            similar_users = embedding_manager.find_similar_users(
+                user_id,
+                top_k=len(filtered_users),
+                min_similarity=0.4
+            )
             
-        # Сортируем по времени активации (кто дольше в поиске, тот в приоритете)
-        potential_matches.sort(key=lambda x: x[2])
-        
-        # Берем первый матч - это пользователь, который дольше всех ждет
-        best_match_id = potential_matches[0][0]
-        match_score = potential_matches[0][1]
-        logger.info(f"Найден матч по интересам: {user_id} - {best_match_id} (сходство: {match_score:.4f})")
-        
-        return best_match_id
-        
+            if not similar_users:
+                # If no similar users found, return random user from filtered list
+                random_user = random.choice(filtered_users)
+                return random_user.user_id
+                
+            # Get most similar user that passes all filters
+            for similar_user_id, similarity in similar_users:
+                similar_user = next(
+                    (u for u in filtered_users if u.user_id == similar_user_id),
+                    None
+                )
+                if similar_user:
+                    logger.info(
+                        f"Found match for {user_id}: {similar_user_id} "
+                        f"(similarity: {similarity:.2f})"
+                    )
+                    return similar_user.user_id
+                    
+            # If no similar users found in filtered list, return random user
+            random_user = random.choice(filtered_users)
+            return random_user.user_id
+            
     except Exception as e:
-        logger.error(f"Ошибка при поиске матча по интересам: {e}")
-        import traceback
-        traceback.print_exc()
+        logger.error(f"Error in match_by_interests: {e}")
         return None
 
 async def create_instant_match(user_id: int, matched_id: int) -> bool:
@@ -1650,8 +1032,8 @@ async def create_instant_match(user_id: int, matched_id: int) -> bool:
             matched_user_rating = await get_user_rating(matched_id)
             
             # Формируем кликабельные ссылки на профили с рейтингами
-            user_link = f"[{user.name}](tg://user?id={user_id})"
-            matched_link = f"[{matched_user.name}](tg://user?id={matched_id})"
+            user_link = f"[{escape_md(user.name)}](tg://user?id={user_id})"
+            matched_link = f"[{escape_md(matched_user.name)}](tg://user?id={matched_id})"
             
             try:
                 # Создаем клавиатуры с кнопками для чата и прекращения общения
@@ -1712,9 +1094,7 @@ async def create_instant_match(user_id: int, matched_id: int) -> bool:
                 # Отправляем сообщение о матче первому пользователю
                 user_message = await bot.send_message(
                     user_id,
-                    escape_md(f"""💘It's been a match💘
-✨ You've connected with {matched_user.name}! ✨
-Go start a conversation which can change everything!🔥""", ignore_chars="*_"),
+                    escape_md(MATCH_FOUND.format(matched_user.name), ignore_chars="*_"),
                     parse_mode="MarkdownV2",
                     reply_markup=user_chat_keyboard
                 )
@@ -1729,9 +1109,7 @@ Go start a conversation which can change everything!🔥""", ignore_chars="*_"),
                 # Отправляем сообщение о матче второму пользователю
                 matched_message = await bot.send_message(
                     matched_id,
-                    escape_md(f"""💘It's been a match💘
-✨ You've connected with {user.name}! ✨
-Go start a conversation which can change everything!🔥""", ignore_chars="*_"),
+                    escape_md(MATCH_FOUND_PARTNER.format(user.name), ignore_chars="*_"),
                     parse_mode="MarkdownV2",
                     reply_markup=matched_chat_keyboard
                 )
@@ -1782,7 +1160,7 @@ async def end_communication_callback(callback: types.CallbackQuery, state: FSMCo
             
             # Обновляем запись о матче
             active_match.ended_by_user_id = callback.from_user.id
-            active_match.ended_at = datetime.datetime.utcnow()
+            active_match.ended_at = datetime.now(timezone.utc)
             
             # Сохраняем матч в историю
             match_history = MatchHistory(
@@ -1790,7 +1168,7 @@ async def end_communication_callback(callback: types.CallbackQuery, state: FSMCo
                 user2_id=active_match.user2_id,
                 matched_at=active_match.created_at,
                 ended_by_user_id=callback.from_user.id,
-                ended_at=datetime.datetime.utcnow()
+                ended_at=datetime.now(timezone.utc)
             )
             session.add(match_history)
             session.commit()
@@ -1825,14 +1203,7 @@ async def end_communication_callback(callback: types.CallbackQuery, state: FSMCo
                 # Отправляем сообщение о завершении общения инициатору разрыва коммуникации
                 user_message = await callback.bot.send_message(
                     callback.from_user.id,
-                    f"✅ You have successfully ended communication with {matched_user.name}. Now you can search for a new person. 🔍\n\n"
-                    f"Please rate your conversation with this person. ⭐\n"
-                    f"We ask you to rate the quality of the interaction✍️ :\n\n"
-                    f"⭐ 1 - It was awful! They violated the rules of the platform. They should be banned.\n"
-                    f"⭐ 2 - They are toxic as hell. Generally speaking, they are a bad person\n"
-                    f"⭐ 3 - Meh... I mean... they are not bad, but... I was looking for something better, maybe???\n"
-                    f"⭐ 4 - They were alright but... they are just not the one. There was no spark...\n"
-                    f"⭐ 5 - They are great! We are just too different. I hope they'll find someone amazing!",
+                    RATING_MESSAGE.format(matched_user.name),
                     reply_markup=create_rating_keyboard(callback.from_user.id, matched_id)
                 )
                 
@@ -1845,14 +1216,7 @@ async def end_communication_callback(callback: types.CallbackQuery, state: FSMCo
                 
                 matched_message = await callback.bot.send_message(
                     matched_id,
-                    f"😔 Unfortunately, {current_user.name} has decided to end communication with you and is now looking for someone new. 💔\n\n"
-                    f"Please rate your conversation with this person. ⭐️\n"
-                    f"We ask you to rate the quality of the interaction✍️::\n\n"
-                    f"⭐ 1 - It was awful! They violated the rules of the platform. They should be banned.\n"
-                    f"⭐ 2 - They are toxic as hell. Generally speaking, they are a bad person\n"
-                    f"⭐ 3 - Meh... I mean... they are not bad, but... I was looking for something better, maybe???\n"
-                    f"⭐ 4 - They were alright but... they are just not the one. There was no spark...\n"
-                    f"⭐ 5 - They are great! We are just too different. I hope they'll find someone amazing!",
+                    RATING_MESSAGE_MATCHED.format(current_user.name),
                     reply_markup=create_rating_keyboard(matched_id, callback.from_user.id)
                 )
                 
@@ -1910,7 +1274,7 @@ async def save_user_rating(user_id: int, rated_by_id: int, rating: int) -> bool:
             if existing_rating:
                 # Обновляем существующую оценку
                 existing_rating.rating = rating
-                existing_rating.created_at = datetime.datetime.utcnow()
+                existing_rating.created_at = datetime.now(timezone.utc)
             else:
                 # Создаем новую запись рейтинга
                 new_rating = UserRating(
@@ -1950,10 +1314,9 @@ async def rate_user_callback(callback: types.CallbackQuery, state: FSMContext):
         
         thank_message = await callback.bot.send_message(
             callback.message.chat.id,
-            text=escape_md("""💘*Thank you for your rating!*💘
-Your feedback helps make our community better🙏
-You can now continue searching for new matches🔍""", ignore_chars="*_"),
-            reply_markup=main_menu_keyboard, parse_mode='MarkdownV2'
+            text=escape_md(RATING_THANK_YOU, ignore_chars="*_"),
+            reply_markup=main_menu_keyboard,
+            parse_mode='MarkdownV2'
         )
         
         # Сохраняем сообщение в БД
@@ -1973,7 +1336,7 @@ You can now continue searching for new matches🔍""", ignore_chars="*_"),
     except Exception as e:
         logger.error(f"Ошибка при обработке рейтинга: {e}")
         traceback.print_exc()
-        await callback.answer("An error occurred while saving your rating.") 
+        await callback.answer("An error occurred while saving your rating.")
 
 async def process_user_match(user_id, search_type):
     """
@@ -2057,3 +1420,72 @@ async def check_for_new_matches():
         logger.error(f"Ошибка в check_for_new_matches: {e}")
         import traceback
         traceback.print_exc()
+
+@router.message(Command("profile"))
+async def view_own_profile(message: Message, state: FSMContext):
+    try:
+        user = await get_user(message.from_user.id)
+        if not user:
+            await message.answer("Please complete registration first using /start")
+            return
+
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="View Profiles", callback_data="view_profiles")],
+            [InlineKeyboardButton(text="Edit Profile", callback_data="edit_profile")]
+        ])
+
+        await message.answer(
+            text=escape_md(PROFILE_VIEW_OWN.format(user.name, user.gender), ignore_chars="*_"),
+            reply_markup=keyboard,
+            parse_mode='MarkdownV2'
+        )
+        await message.answer(PROFILE_VIEW_ACTIONS)
+    except Exception as e:
+        logger.error(f"Error in view_own_profile: {e}")
+        await message.answer("An error occurred. Please try again later.")
+
+
+async def end_communication(user_id: int, partner_id: int):
+    """Завершает общение между пользователями"""
+    try:
+        # Удаляем активный матч
+        with SessionLocal() as session:
+            match = session.query(ActiveMatch).filter(
+                ((ActiveMatch.user1_id == user_id) & (ActiveMatch.user2_id == partner_id)) |
+                ((ActiveMatch.user1_id == partner_id) & (ActiveMatch.user2_id == user_id))
+            ).first()
+            
+            if match:
+                session.delete(match)
+                session.commit()
+                logger.info(f"Удален активный матч между {user_id} и {partner_id}")
+            
+            # Отправляем сообщения пользователям
+            await bot.send_message(user_id, COMMUNICATION_ENDED)
+            await bot.send_message(partner_id, COMMUNICATION_ENDED_PARTNER)
+            
+            # Получаем информацию о пользователях для рейтинга
+            user1 = session.query(User).filter(User.user_id == user_id).first()
+            user2 = session.query(User).filter(User.user_id == partner_id).first()
+            
+            if user1 and user2:
+                # Создаем клавиатуру для рейтинга
+                rating_keyboard = create_rating_keyboard(user_id, partner_id)
+                rating_keyboard_partner = create_rating_keyboard(partner_id, user_id)
+                
+                # Отправляем сообщения с рейтингом
+                await bot.send_message(
+                    user_id,
+                    RATING_MESSAGE.format(user2.name),
+                    reply_markup=rating_keyboard
+                )
+                await bot.send_message(
+                    partner_id,
+                    RATING_MESSAGE_MATCHED.format(user1.name),
+                    reply_markup=rating_keyboard_partner
+                )
+            
+    except Exception as e:
+        logger.error(f"Ошибка при завершении общения: {e}")
+        await bot.send_message(user_id, COMMUNICATION_ENDED_ERROR)
+        await bot.send_message(partner_id, COMMUNICATION_ENDED_ERROR)
